@@ -5,11 +5,11 @@
 - Decision: **NO-GO** (execution blocked)
 - Date: 2026-11-11
 - Blockers:
-  - #13: judge not validated; no MINE development data or extraction graphs yet; API credentials and models not confirmed (hard blocker)
+  - #13: judge not validated; no MINE development data or extraction graphs yet; API credentials received on 2026-11-14, but no extractor or judge model is approved by the curator (hard blocker)
   - #14: KGGen adapter not implemented (only call documentation exists)
-  - #12, #15, #16, #31: open PRs not yet merged; PR #34 (#15) is ready to merge pending review, its development run is blocked by missing API credentials
-  - #17: no lab T4 access, so local Qwen3-8B is not planned; proposed replacement Qwen3-32B via API is pending curator approval; the original 8B requirement stays open
-  - Model access: iairlab/qwen2.5-72b is listed but returns "Invalid model name"; proposed extractor replacement qwen3.8-27b is pending curator approval; no substitution is made until approved
+  - #12, #15, #16, #31: open PRs not yet merged; PR #34 (#15) has addressed its review findings and awaits re-review; its development run is blocked until the curator approves an extractor model
+  - #17: no lab T4 access, so local Qwen3-8B is not planned; iairlab/qwen3-8b is enabled on the lab gateway and answered a short request on 2026-11-18, but it is a reasoning model (with max_tokens=50 the final answer was empty), and iairlab/qwen3-32b still returns a backend error; use of any of them as the small-model diagnostic is pending curator approval
+  - Model access: iairlab/qwen2.5-72b is listed but returns "Invalid model name"; short chat smoke tests passed for iairlab/qwen3.8-27b, iairlab/gpt-oss-120b and iairlab/qwen3-8b; no model is approved yet, and no substitution is made until approved
 - This protocol is not frozen. Nothing below may be used for evaluation until the blockers are resolved and the curator has reviewed it.
 
 ## Scope and non-claims
@@ -24,7 +24,7 @@ This pilot compares extraction methods on a small controlled sample. It cannot e
 | one-call control | extraction + verifier instructions | TBD | TBD | TBD |
 | KGGen | KGGen adapter (0.4.0 pinned) | TBD | TBD | TBD |
 | extraction + verifier | separate batched verifier | TBD | TBD | TBD |
-| small-model diagnostic (conditional) | Qwen3-8B not planned; proposed Qwen3-32B via API, pending curator approval | TBD | TBD | TBD |
+| small-model diagnostic (conditional) | Qwen3-8B not planned locally; iairlab/qwen3-8b via the gateway proposed, pending curator approval | TBD | TBD | TBD |
 
 - Commit column: none of the four method implementations is merged to main yet (single-prompt baseline on feat/extraction-baseline, one-call control in PR #34, batched verifier in PR #35, KGGen adapter not started); commits are recorded after merge.
 - Judge: TBD (candidate: gpt-oss-120b, answers via the lab gateway; reasoning model, needs a large max_tokens).
@@ -38,6 +38,7 @@ This pilot compares extraction methods on a small controlled sample. It cannot e
 - Source: Text2KGBench, DBpedia-WebNLG part (upstream commit 50a3d255371b8817cdff70fd88459ac82b339cfe). Derived from WebNLG 3.0 (CC BY-NC-SA 4.0); research use only. No raw data is committed.
 - Manifest: configs/data-manifest.json (version 1, status: proposal; ontology choice pending curator approval). SHA-256 of the ten source files is recorded there. Selection seed 42 applies to data selection only; the extraction seed is TBD.
 - Ontologies (proposed): ont_3_airport, ont_4_building, ont_5_athlete, ont_11_meanoftransportation, ont_8_celestialbody.
+- Data build: built from the pinned upstream commit with seed 42 (30 development and 100 evaluation items); structural validation passed and re-running the build left the manifest unchanged. This checks data structure and reproducibility only, not extraction quality.
 - Text2KGBench development: 30 sentences (6 random train sentences per ontology). Evaluation: 100 sentences (20 random test sentences per ontology, excluding items that share a subject entity with a development item of the same ontology).
 - Source grouping: group_id = ontology + alphabetically smallest subject entity (an approximation; upstream files have no original WebNLG IDs). The bootstrap resamples these groups. The 100 evaluation sentences fall into 40 distinct groups (airport 9, building 9, athlete 7, meanoftransportation 9, celestialbody 6); the largest group has 7 sentences, so group-level intervals will be wide.
 - Not yet covered: MINE (10 development articles, 30 evaluation articles / 450 facts) and the separate WebNLG sample (30 development, 100 evaluation texts) have no manifest yet. Cross-benchmark overlap (WebNLG vs Text2KGBench, which is derived from WebNLG) has not been checked.
