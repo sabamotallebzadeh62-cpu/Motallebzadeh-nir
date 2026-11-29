@@ -75,6 +75,7 @@ def record_to_dict(record: ExtractionRecord) -> dict[str, Any]:
     data["attempt_log"] = [
         {
             "kind": a.kind.value,
+            "format_attempt": a.format_attempt,
             "input_tokens": a.usage.input_tokens,
             "output_tokens": a.usage.output_tokens,
             "error": a.error,
@@ -100,7 +101,7 @@ def summarize(records: list[ExtractionRecord]) -> dict[str, float]:
             sum(a.kind is AttemptKind.TRANSPORT_ERROR for a in r.attempt_log) for r in records
         ),
         "n_format_repair_retries": sum(
-            max(sum(a.kind is AttemptKind.RESPONSE for a in r.attempt_log) - 1, 0) for r in records
+            max((a.format_attempt for a in r.attempt_log), default=1) - 1 for r in records
         ),
         "n_unknown_usage": unknown,
         "n_unknown_usage_attempts": sum(r.n_unknown_usage for r in records),

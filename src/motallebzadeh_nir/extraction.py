@@ -68,11 +68,16 @@ class AttemptKind(StrEnum):
 
 @dataclass(frozen=True)
 class AttemptRecord:
-    """One HTTP request. A request that failed in transport has unknown usage."""
+    """One HTTP request. A request that failed in transport has unknown usage.
+
+    format_attempt is the stage of the request: 1 is the first extraction request and
+    2, 3, ... are format-repair stages. Transport retries stay inside their stage.
+    """
 
     kind: AttemptKind
     usage: Usage
     error: str | None = None
+    format_attempt: int = 1
 
 
 @dataclass(frozen=True)
@@ -296,16 +301,20 @@ def extract(
                 break
             except _RETRYABLE as exc:
                 message = f"{type(exc).__name__}: {exc}"
-                log.append(AttemptRecord(AttemptKind.TRANSPORT_ERROR, Usage(), message))
+                log.append(
+                    AttemptRecord(AttemptKind.TRANSPORT_ERROR, Usage(), message, format_attempt)
+                )
                 if transport_retries >= settings.llm_max_retries:
                     return _failed(chunk, settings, raws, log, FailureKind.API_ERROR, message)
                 transport_retries += 1
             except openai.OpenAIError as exc:
                 message = f"{type(exc).__name__}: {exc}"
-                log.append(AttemptRecord(AttemptKind.TRANSPORT_ERROR, Usage(), message))
+                log.append(
+                    AttemptRecord(AttemptKind.TRANSPORT_ERROR, Usage(), message, format_attempt)
+                )
                 return _failed(chunk, settings, raws, log, FailureKind.API_ERROR, message)
 
-        log.append(AttemptRecord(AttemptKind.RESPONSE, _usage(response)))
+        log.append(AttemptRecord(AttemptKind.RESPONSE, _usage(response), None, format_attempt))
         if not response.choices:
             return _failed(chunk, settings, raws, log, FailureKind.API_ERROR, "no choices")
         choice = response.choices[0]

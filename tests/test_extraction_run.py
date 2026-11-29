@@ -175,3 +175,25 @@ def test_changed_input_changes_checksum(tmp_path: Path) -> None:
     first_sha = mlflow.get_run(first.run_id).data.params["input_sha256"]
     second_sha = mlflow.get_run(second.run_id).data.params["input_sha256"]
     assert first_sha != second_sha
+
+
+class _Timeout(openai.APIConnectionError):
+    """A retryable transport error that needs no HTTP request object."""
+
+    def __init__(self) -> None:
+        Exception.__init__(self, "timeout")
+
+
+def test_repair_stage_with_only_timeouts_counts_one_repair(tmp_path: Path) -> None:
+    # Review example: invalid JSON, then three timeouts in the repair stage.
+    # Four HTTP requests are made and one format repair was started.
+    chunks = tmp_path / "chunks.jsonl"
+    write_chunks(chunks, 1)
+    settings = make_settings(tmp_path).model_copy(update={"llm_max_retries": 2})
+    client = fake_client([reply("not json"), _Timeout(), _Timeout(), _Timeout()])
+    result = run_extraction(make_cfg(chunks), settings, client=client)
+
+    assert result.n_failed == 1
+    metrics = mlflow.get_run(result.run_id).data.metrics
+    assert metrics["n_http_attempts"] == 4
+    assert metrics["n_format_repair_retries"] == 1
