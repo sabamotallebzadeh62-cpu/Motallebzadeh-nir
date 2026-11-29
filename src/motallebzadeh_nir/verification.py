@@ -136,7 +136,10 @@ def parse_decisions(raw: str, requested_ids: list[str], source_text: str) -> lis
     for entry in parsed:
         if entry.decision is not Decision.SUPPORTED:
             continue
-        if not entry.evidence or _normalise(entry.evidence) not in source:
+        # Normalise first: an empty string is a substring of every source, so a quote of
+        # only spaces or tabs would otherwise pass.
+        quote = _normalise(entry.evidence) if entry.evidence else ""
+        if not quote or quote not in source:
             raise VerifierParseError(
                 RejectKind.BAD_EVIDENCE, f"id {entry.triple_id}: quote is not in the source text"
             )

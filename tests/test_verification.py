@@ -6,6 +6,7 @@ import json
 from types import SimpleNamespace
 from typing import Any, cast
 
+import pytest
 from openai import OpenAI
 
 from motallebzadeh_nir.config import Settings
@@ -16,7 +17,12 @@ from motallebzadeh_nir.extraction_types import (
     Triple,
     make_triple_id,
 )
-from motallebzadeh_nir.verification import verify_chunk
+from motallebzadeh_nir.verification import (
+    RejectKind,
+    VerifierParseError,
+    parse_decisions,
+    verify_chunk,
+)
 from motallebzadeh_nir.verification_types import Decision
 
 SOURCE = "Marie Curie was born in Warsaw and worked in Paris."
@@ -207,3 +213,28 @@ def test_invalid_answer_after_retry_fails_without_a_graph() -> None:
     assert len(completions.calls) == 2
     assert [c.is_retry for c in result.calls] == [False, True]
     assert all(c.node == "verifier" for c in result.calls)
+
+
+def test_whitespace_only_evidence_is_rejected() -> None:
+    # A quote of only a space and a tab normalises to "", which matches every source.
+    born = triple("Marie Curie", "born in", "Warsaw")
+    raw = answer(
+        {"id": born.triple_id, "decision": "supported", "reason": "stated", "evidence": " \t"}
+    )
+    with pytest.raises(VerifierParseError) as caught:
+        parse_decisions(raw, [born.triple_id], SOURCE)
+    assert caught.value.kind is RejectKind.BAD_EVIDENCE
+
+
+def test_chunk_with_whitespace_only_evidence_fails_and_nothing_is_verified() -> None:
+    born = triple("Marie Curie", "born in", "Warsaw")
+    reply = answer(
+        {"id": born.triple_id, "decision": "supported", "reason": "stated", "evidence": " \t"}
+    )
+    client, _ = make_client([response(reply)])
+
+    record = verify_chunk(client, CHUNK, extraction([born]), settings(), max_format_repairs=0)
+
+    assert record.result.status is Status.FAILED
+    assert record.failure_kind == "bad_evidence"
+    assert record.result.verified_triples == []
