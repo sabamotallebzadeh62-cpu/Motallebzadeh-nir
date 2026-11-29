@@ -127,7 +127,8 @@ def test_empty_input_is_rejected(tmp_path: Path) -> None:
 
 def test_main_reports_missing_api_access(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.chdir(tmp_path)
-    monkeypatch.delenv("LLM_BASE_URL", raising=False)
+    # An empty env var takes precedence over any value in .env.
+    monkeypatch.setenv("LLM_BASE_URL", "")
     chunks = tmp_path / "chunks.jsonl"
     write_chunks(chunks, 1)
     config = tmp_path / "extraction.yaml"

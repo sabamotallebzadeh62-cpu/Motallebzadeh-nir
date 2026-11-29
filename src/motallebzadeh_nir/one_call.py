@@ -22,11 +22,17 @@ def normalise(text: str) -> str:
 
 
 def parse_one_call(document_id: str, raw: str, source_text: str) -> list[Triple]:
-    """Parse a one-call answer and require a quote of the source for every triple."""
+    """Parse a one-call answer and require a quote of the source for every triple.
+
+    The evidence is normalised first and rejected if the normalised string is empty: an
+    empty string is a substring of every source, so a quote of only spaces or tabs would
+    otherwise pass.
+    """
     triples = parse_triples(document_id, raw)
     source = normalise(source_text)
     for triple in triples:
-        if not triple.evidence or normalise(triple.evidence) not in source:
+        quote = normalise(triple.evidence) if triple.evidence else ""
+        if not quote or quote not in source:
             raise ParseError(
                 FailureKind.INVALID_SCHEMA,
                 f"triple {triple.triple_id}: evidence is missing or not a quote of the source",

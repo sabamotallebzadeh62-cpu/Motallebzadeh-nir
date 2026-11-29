@@ -53,6 +53,12 @@ def test_evidence_not_in_source_is_rejected() -> None:
         parse_one_call("d1", _answer("Paris is in Germany."), SOURCE)
 
 
+def test_whitespace_only_evidence_is_rejected() -> None:
+    # A quote of only a space and a tab normalises to "", which matches every source.
+    with pytest.raises(ParseError):
+        parse_one_call("d1", _answer(" \t"), SOURCE)
+
+
 def test_normalise_matches_the_paired_verifier() -> None:
     # PR #35 collapses whitespace with " ".join(text.split()); the contract must stay identical.
     assert normalise("a \n b\t c") == "a b c"
@@ -90,6 +96,12 @@ def test_extract_with_one_call_parser_fails_for_a_false_quote() -> None:
     answer = _answer("Paris is in Germany.")
     record = extract(_fake_client([answer]), CHUNK, CFG, _settings(), parse_one_call)
     assert record.result.status is Status.FAILED
+
+
+def test_extract_with_one_call_parser_fails_for_whitespace_only_evidence() -> None:
+    record = extract(_fake_client([_answer(" \t")]), CHUNK, CFG, _settings(), parse_one_call)
+    assert record.result.status is Status.FAILED
+    assert record.failure_kind is FailureKind.INVALID_SCHEMA
 
 
 def test_extract_with_one_call_parser_accepts_a_real_quote() -> None:
