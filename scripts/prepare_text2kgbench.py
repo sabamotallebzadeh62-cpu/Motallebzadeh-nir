@@ -165,7 +165,7 @@ def main():
             "Only Text2KGBench DBpedia-WebNLG is covered; MINE and WebNLG are not included.",
             "Cross-benchmark overlap with WebNLG has not been checked.",
             "group_id is an approximation of source groups.",
-            "Ontology choice (airport, building, athlete, meanoftransportation, celestialbody) is approved by the curator for this pilot.",
+            "Ontology choice is approved by the curator for this pilot.",
         ],
         "file_sha256": {str(p.relative_to(RAW)): sha256(p) for p in used_files},
         "items": items,

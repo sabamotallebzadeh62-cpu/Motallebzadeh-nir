@@ -25,7 +25,7 @@
     "Only Text2KGBench DBpedia-WebNLG is covered; MINE and WebNLG are not included.",
     "Cross-benchmark overlap with WebNLG has not been checked.",
     "group_id is an approximation of source groups.",
-    "Ontology choice (airport, building, athlete, meanoftransportation, celestialbody) is approved by the curator for this pilot."
+    "Ontology choice is approved by the curator for this pilot."
   ],
   "file_sha256": {
     "data/dbpedia_webnlg/train/ont_3_airport_train.jsonl": "5e1220135cb1a3f59a5be3d584da195cef55ef46eefcd14039d8d59477d37a1b",
