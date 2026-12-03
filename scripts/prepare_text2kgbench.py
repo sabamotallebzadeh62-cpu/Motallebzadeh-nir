@@ -140,7 +140,7 @@ def main():
     ).stdout.strip()
     manifest = {
         "manifest_version": 1,
-        "status": "ontology choice approved by the curator for this pilot",
+        "status": "ontology choice approved by Alex for this pilot on 2026-11-25",
         "dataset": {
             "name": "Text2KGBench, DBpedia-WebNLG part",
             "source": "https://github.com/cenguix/Text2KGBench",
@@ -165,7 +165,7 @@ def main():
             "Only Text2KGBench DBpedia-WebNLG is covered; MINE and WebNLG are not included.",
             "Cross-benchmark overlap with WebNLG has not been checked.",
             "group_id is an approximation of source groups.",
-            "Ontology choice is approved by the curator for this pilot.",
+            "Ontology choice approved by Alex for this pilot on 2026-11-25.",
         ],
         "file_sha256": {str(p.relative_to(RAW)): sha256(p) for p in used_files},
         "items": items,
