@@ -13,14 +13,25 @@ def adapt(triples: list[list[str]]) -> list[dict[str, str]]:
     return out
 
 
+def outcome(record: dict[str, Any]) -> str:
+    """ok, empty (a valid empty graph), truncated or failed. Only ok and empty are usable."""
+    if any(call.get("finish_reason") == "length" for call in record.get("calls") or []):
+        return "truncated"
+    if record["status"] != "ok":
+        return "failed"
+    return "ok" if record["triples"] else "empty"
+
+
 def graphs(record: dict[str, Any]) -> dict[str, Any]:
-    """Graphs before and after clustering. A failed sentence has no clustered graph."""
-    ok = record["status"] == "ok"
+    """Graphs before and after clustering. An unusable sentence has no clustered graph."""
+    result = outcome(record)
+    usable = result in ("ok", "empty")
     return {
         "id": record["id"],
-        "status": record["status"],
+        "status": record["status"] if usable else "failed",
+        "outcome": result,
         "raw": adapt(record["raw_triples"]),
-        "clustered": adapt(record["triples"]) if ok else None,
+        "clustered": adapt(record["triples"]) if usable else None,
     }
 
 

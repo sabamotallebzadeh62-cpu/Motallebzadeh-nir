@@ -18,3 +18,6 @@ forward calls are counted.
 | Extract subject-predicate-object triples from the source text. | 5 | 2702 | 4340 |
 | Find one cluster of related items from the list. | 65 | 26167 | 16408 |
 | Validate if these items belong in the same cluster. | 8 | 3064 | 1088 |
+
+Outcome per sentence (`kggen-graphs.jsonl`): ok, empty (valid), truncated or failed.
+A truncated or failed sentence has no clustered graph.

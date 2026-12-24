@@ -77,6 +77,10 @@ for r in list(first.values())[:limit]:
         rec["status"] = "failed"
         rec["error"] = f"{type(e).__name__}: {e}"
     rec["calls"] = list(calls)
+    # KGGen may carry on after a cut-off answer, so the call log decides, not only exceptions
+    if any(c.get("finish_reason") == "length" for c in calls):
+        rec["status"], rec["triples"] = "failed", []
+        rec.setdefault("error", "truncated: a call hit max_tokens")
     with out.open("a") as fh:
         fh.write(json.dumps(rec, default=str) + "\n")
     tin = sum(c.get("input_tokens") or 0 for c in calls)

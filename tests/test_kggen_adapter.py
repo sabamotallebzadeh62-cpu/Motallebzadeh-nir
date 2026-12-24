@@ -28,3 +28,29 @@ def test_failed_sentence_keeps_raw_graph_only() -> None:
 def test_stage_comes_from_the_objective() -> None:
     call = {"messages": [{"content": "x, your objective is: \n   Find one cluster.\n  More"}]}
     assert stage(call) == "Find one cluster."
+
+
+def test_valid_empty_graph_is_not_a_failure() -> None:
+    result = graphs({"id": "x", "status": "ok", "raw_triples": [], "triples": []})
+    assert (result["outcome"], result["clustered"]) == ("empty", [])
+
+
+def test_truncated_call_fails_even_without_an_exception() -> None:
+    record = {
+        "id": "x",
+        "status": "ok",
+        "raw_triples": [["A", "r", "B"]],
+        "triples": [],
+        "calls": [{"finish_reason": "length"}],
+    }
+    result = graphs(record)
+    assert (result["status"], result["outcome"], result["clustered"]) == (
+        "failed",
+        "truncated",
+        None,
+    )
+
+
+def test_error_without_truncation_is_failed() -> None:
+    result = graphs({"id": "x", "status": "failed", "raw_triples": [], "triples": []})
+    assert result["outcome"] == "failed"
