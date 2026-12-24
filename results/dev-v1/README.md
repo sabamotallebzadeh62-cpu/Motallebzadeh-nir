@@ -10,5 +10,6 @@ Regenerate offline (needs the local data/ logs):
   Gateway records were not checked.
 - Known project spend for these rows, with A counted once: 99,265 tokens.
   KGGen and the initial one-sentence smoke test are not included.
-- P, R and F1 use official per-sentence scores, which are rounded to two decimals.
+- P, R and F1 are computed without intermediate rounding from the official
+  evaluator's filtered triples, and checked against its two-decimal scores.
 - `group_id` comes from `configs/data-manifest.json` at a0321e6 and is an approximation.

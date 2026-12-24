@@ -47,6 +47,12 @@ for m, res in data.items():
         row, case = res[i], cases[i]
         gold = {key(*t) for t in case["gt_triples"]}
         pred = {key(*t) for t in case["filtered_llm_triples"]}
+        hit = len(gold & pred)
+        precision = hit / len(pred) if pred else 0.0
+        recall = hit / len(gold) if gold else 0.0
+        f1 = 2 * precision * recall / (precision + recall) if hit else 0.0
+        for name, value in [("precision", precision), ("recall", recall), ("f1", f1)]:
+            assert abs(value - float(case[name])) <= 0.0051, (m, i, name)
         own = known_usage(row)
         first = known_usage(data["A"][i]) if m == "C" else (0, 0, 0)
         run_id = row["a_run_id"] if m == "C" else row["run_id"]
@@ -60,9 +66,9 @@ for m, res in data.items():
                 "group": group,
                 "source_run_id": run_id,
                 "status": row["status"],
-                "P": float(case["precision"]),
-                "R": float(case["recall"]),
-                "F1": float(case["f1"]),
+                "P": precision,
+                "R": recall,
+                "F1": f1,
                 "matched": len(gold & pred),
                 "predicted": len(pred),
                 "gold": len(gold),
