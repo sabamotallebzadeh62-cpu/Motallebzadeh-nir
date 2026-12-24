@@ -1,0 +1,84 @@
+sentence_id,call,calls_in_sentence,stage,finish_reason,input_tokens,output_tokens,error,sentence_status,sentence_error,text_in_prompts,relation_list_in_prompts
+ont_11_meanoftransportation_train_162,1,18,Extract key entities from the source text. Extracted entities are subjects or objects.,stop,280,167,,ok,,True,False
+ont_11_meanoftransportation_train_162,2,18,Extract subject-predicate-object triples from the source text.,stop,506,779,,ok,,True,False
+ont_11_meanoftransportation_train_162,3,18,Find one cluster of related items from the list.,stop,385,252,,ok,,True,False
+ont_11_meanoftransportation_train_162,4,18,Find one cluster of related items from the list.,stop,385,252,,ok,,True,False
+ont_11_meanoftransportation_train_162,5,18,Find one cluster of related items from the list.,stop,385,252,,ok,,True,False
+ont_11_meanoftransportation_train_162,6,18,Find one cluster of related items from the list.,stop,385,252,,ok,,True,False
+ont_11_meanoftransportation_train_162,7,18,Find one cluster of related items from the list.,stop,385,252,,ok,,True,False
+ont_11_meanoftransportation_train_162,8,18,Find one cluster of related items from the list.,stop,385,252,,ok,,True,False
+ont_11_meanoftransportation_train_162,9,18,Find one cluster of related items from the list.,stop,385,252,,ok,,True,False
+ont_11_meanoftransportation_train_162,10,18,Find one cluster of related items from the list.,stop,385,252,,ok,,True,False
+ont_11_meanoftransportation_train_162,11,18,Find one cluster of related items from the list.,stop,349,211,,ok,,True,False
+ont_11_meanoftransportation_train_162,12,18,Find one cluster of related items from the list.,stop,349,211,,ok,,True,False
+ont_11_meanoftransportation_train_162,13,18,Find one cluster of related items from the list.,stop,349,211,,ok,,True,False
+ont_11_meanoftransportation_train_162,14,18,Find one cluster of related items from the list.,stop,349,211,,ok,,True,False
+ont_11_meanoftransportation_train_162,15,18,Find one cluster of related items from the list.,stop,349,211,,ok,,True,False
+ont_11_meanoftransportation_train_162,16,18,Find one cluster of related items from the list.,stop,349,211,,ok,,True,False
+ont_11_meanoftransportation_train_162,17,18,Find one cluster of related items from the list.,stop,349,211,,ok,,True,False
+ont_11_meanoftransportation_train_162,18,18,Find one cluster of related items from the list.,stop,349,211,,ok,,True,False
+ont_3_airport_train_141,1,18,Extract key entities from the source text. Extracted entities are subjects or objects.,stop,303,508,,ok,,True,False
+ont_3_airport_train_141,2,18,Extract subject-predicate-object triples from the source text.,stop,535,381,,ok,,True,False
+ont_3_airport_train_141,3,18,Find one cluster of related items from the list.,stop,415,223,,ok,,True,False
+ont_3_airport_train_141,4,18,Find one cluster of related items from the list.,stop,415,223,,ok,,True,False
+ont_3_airport_train_141,5,18,Find one cluster of related items from the list.,stop,415,223,,ok,,True,False
+ont_3_airport_train_141,6,18,Find one cluster of related items from the list.,stop,415,223,,ok,,True,False
+ont_3_airport_train_141,7,18,Find one cluster of related items from the list.,stop,415,223,,ok,,True,False
+ont_3_airport_train_141,8,18,Find one cluster of related items from the list.,stop,415,223,,ok,,True,False
+ont_3_airport_train_141,9,18,Find one cluster of related items from the list.,stop,415,223,,ok,,True,False
+ont_3_airport_train_141,10,18,Find one cluster of related items from the list.,stop,415,223,,ok,,True,False
+ont_3_airport_train_141,11,18,Find one cluster of related items from the list.,stop,385,126,,ok,,True,False
+ont_3_airport_train_141,12,18,Find one cluster of related items from the list.,stop,385,126,,ok,,True,False
+ont_3_airport_train_141,13,18,Find one cluster of related items from the list.,stop,385,126,,ok,,True,False
+ont_3_airport_train_141,14,18,Find one cluster of related items from the list.,stop,385,126,,ok,,True,False
+ont_3_airport_train_141,15,18,Find one cluster of related items from the list.,stop,385,126,,ok,,True,False
+ont_3_airport_train_141,16,18,Find one cluster of related items from the list.,stop,385,126,,ok,,True,False
+ont_3_airport_train_141,17,18,Find one cluster of related items from the list.,stop,385,126,,ok,,True,False
+ont_3_airport_train_141,18,18,Find one cluster of related items from the list.,stop,385,126,,ok,,True,False
+ont_4_building_train_103,1,18,Extract key entities from the source text. Extracted entities are subjects or objects.,stop,291,210,,ok,,True,False
+ont_4_building_train_103,2,18,Extract subject-predicate-object triples from the source text.,stop,527,1596,,ok,,True,False
+ont_4_building_train_103,3,18,Find one cluster of related items from the list.,stop,435,159,,ok,,True,False
+ont_4_building_train_103,4,18,Find one cluster of related items from the list.,stop,435,159,,ok,,True,False
+ont_4_building_train_103,5,18,Find one cluster of related items from the list.,stop,435,159,,ok,,True,False
+ont_4_building_train_103,6,18,Find one cluster of related items from the list.,stop,435,159,,ok,,True,False
+ont_4_building_train_103,7,18,Find one cluster of related items from the list.,stop,435,159,,ok,,True,False
+ont_4_building_train_103,8,18,Find one cluster of related items from the list.,stop,435,159,,ok,,True,False
+ont_4_building_train_103,9,18,Find one cluster of related items from the list.,stop,435,159,,ok,,True,False
+ont_4_building_train_103,10,18,Find one cluster of related items from the list.,stop,435,159,,ok,,True,False
+ont_4_building_train_103,11,18,Find one cluster of related items from the list.,stop,380,207,,ok,,True,False
+ont_4_building_train_103,12,18,Find one cluster of related items from the list.,stop,380,207,,ok,,True,False
+ont_4_building_train_103,13,18,Find one cluster of related items from the list.,stop,380,207,,ok,,True,False
+ont_4_building_train_103,14,18,Find one cluster of related items from the list.,stop,380,207,,ok,,True,False
+ont_4_building_train_103,15,18,Find one cluster of related items from the list.,stop,380,207,,ok,,True,False
+ont_4_building_train_103,16,18,Find one cluster of related items from the list.,stop,380,207,,ok,,True,False
+ont_4_building_train_103,17,18,Find one cluster of related items from the list.,stop,380,207,,ok,,True,False
+ont_4_building_train_103,18,18,Find one cluster of related items from the list.,stop,380,207,,ok,,True,False
+ont_5_athlete_train_138,1,26,Extract key entities from the source text. Extracted entities are subjects or objects.,stop,297,163,,ok,,True,False
+ont_5_athlete_train_138,2,26,Extract subject-predicate-object triples from the source text.,stop,537,713,,ok,,True,False
+ont_5_athlete_train_138,3,26,Find one cluster of related items from the list.,stop,455,142,,ok,,True,False
+ont_5_athlete_train_138,4,26,Find one cluster of related items from the list.,stop,455,142,,ok,,True,False
+ont_5_athlete_train_138,5,26,Find one cluster of related items from the list.,stop,455,142,,ok,,True,False
+ont_5_athlete_train_138,6,26,Find one cluster of related items from the list.,stop,455,142,,ok,,True,False
+ont_5_athlete_train_138,7,26,Find one cluster of related items from the list.,stop,455,142,,ok,,True,False
+ont_5_athlete_train_138,8,26,Find one cluster of related items from the list.,stop,455,142,,ok,,True,False
+ont_5_athlete_train_138,9,26,Find one cluster of related items from the list.,stop,455,142,,ok,,True,False
+ont_5_athlete_train_138,10,26,Find one cluster of related items from the list.,stop,455,142,,ok,,True,False
+ont_5_athlete_train_138,11,26,Find one cluster of related items from the list.,stop,395,219,,ok,,True,False
+ont_5_athlete_train_138,12,26,Validate if these items belong in the same cluster.,stop,383,136,,ok,,True,False
+ont_5_athlete_train_138,13,26,Find one cluster of related items from the list.,stop,395,219,,ok,,True,False
+ont_5_athlete_train_138,14,26,Validate if these items belong in the same cluster.,stop,383,136,,ok,,True,False
+ont_5_athlete_train_138,15,26,Find one cluster of related items from the list.,stop,395,219,,ok,,True,False
+ont_5_athlete_train_138,16,26,Validate if these items belong in the same cluster.,stop,383,136,,ok,,True,False
+ont_5_athlete_train_138,17,26,Find one cluster of related items from the list.,stop,395,219,,ok,,True,False
+ont_5_athlete_train_138,18,26,Validate if these items belong in the same cluster.,stop,383,136,,ok,,True,False
+ont_5_athlete_train_138,19,26,Find one cluster of related items from the list.,stop,395,219,,ok,,True,False
+ont_5_athlete_train_138,20,26,Validate if these items belong in the same cluster.,stop,383,136,,ok,,True,False
+ont_5_athlete_train_138,21,26,Find one cluster of related items from the list.,stop,395,219,,ok,,True,False
+ont_5_athlete_train_138,22,26,Validate if these items belong in the same cluster.,stop,383,136,,ok,,True,False
+ont_5_athlete_train_138,23,26,Find one cluster of related items from the list.,stop,395,219,,ok,,True,False
+ont_5_athlete_train_138,24,26,Validate if these items belong in the same cluster.,stop,383,136,,ok,,True,False
+ont_5_athlete_train_138,25,26,Find one cluster of related items from the list.,stop,395,219,,ok,,True,False
+ont_5_athlete_train_138,26,26,Validate if these items belong in the same cluster.,stop,383,136,,ok,,True,False
+ont_8_celestialbody_train_19,1,3,Extract key entities from the source text. Extracted entities are subjects or objects.,stop,333,2038,,failed,TypeError: 'NoneType' object is not iterable,True,False
+ont_8_celestialbody_train_19,2,3,Extract subject-predicate-object triples from the source text.,stop,597,871,,failed,TypeError: 'NoneType' object is not iterable,True,False
+ont_8_celestialbody_train_19,3,3,Find one cluster of related items from the list.,length,575,4096,,failed,TypeError: 'NoneType' object is not iterable,True,False
