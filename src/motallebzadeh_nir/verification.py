@@ -22,25 +22,27 @@ from motallebzadeh_nir.config import Settings
 from motallebzadeh_nir.extraction import add_usage
 from motallebzadeh_nir.extraction_types import Chunk, ExtractionResult, Status, Triple, Usage
 from motallebzadeh_nir.verification_types import (
+    EVIDENCE_RULES,
     CallRecord,
     Decision,
     DecisionRecord,
     VerificationResult,
+    quote_in_source,
 )
 
-PROMPT_VERSION = "verifier-v1"
+PROMPT_VERSION = "verifier-v2"
 MAX_BATCH_SIZE = 10
+
+_ANSWER_FORM = (
+    '{"decisions": [{"id": "...", "decision": "supported|unsupported|uncertain", '
+    '"evidence": "exact quote or null"}]}'
+)
 
 SYSTEM_PROMPT = (
     "You check facts extracted from a text. You get the source text and a numbered list of "
-    "triples (subject, predicate, object). For each triple decide using ONLY the source text, "
-    "never your own knowledge:\n"
-    '- "supported": the text states the fact. Give an exact quote from the text as evidence.\n'
-    '- "unsupported": the text contradicts the fact or does not say it.\n'
-    '- "uncertain": the text is ambiguous or only partly covers the fact.\n'
-    "Give a short reason for every triple. Reply with only valid JSON of the form "
-    '{"decisions": [{"id": "...", "decision": "supported|unsupported|uncertain", '
-    '"reason": "...", "evidence": "exact quote or null"}]} '
+    "triples (subject, predicate, object).\n"
+    f"{EVIDENCE_RULES}\n"
+    f"Reply with only valid JSON of the form {_ANSWER_FORM} "
     "with exactly one entry for every id you were given and no other ids."
 )
 
@@ -70,13 +72,7 @@ class VerifierParseError(Exception):
 class ParsedDecision:
     triple_id: str
     decision: Decision
-    reason: str
     evidence: str | None
-
-
-def _normalise(text: str) -> str:
-    """Collapse whitespace so a quote that only differs in line breaks still matches."""
-    return " ".join(text.split())
 
 
 def parse_decisions(raw: str, requested_ids: list[str], source_text: str) -> list[ParsedDecision]:
@@ -101,12 +97,9 @@ def parse_decisions(raw: str, requested_ids: list[str], source_text: str) -> lis
         if not isinstance(item, dict):
             raise VerifierParseError(RejectKind.INVALID_SCHEMA, f"entry {index} is not an object")
         triple_id = item.get("id")
-        reason = item.get("reason")
         evidence = item.get("evidence")
         if not isinstance(triple_id, str) or not triple_id:
             raise VerifierParseError(RejectKind.INVALID_SCHEMA, f"entry {index} has no id")
-        if not isinstance(reason, str) or not reason.strip():
-            raise VerifierParseError(RejectKind.INVALID_SCHEMA, f"entry {index} has no reason")
         try:
             raw_decision = item.get("decision")
             if not isinstance(raw_decision, str):
@@ -118,7 +111,7 @@ def parse_decisions(raw: str, requested_ids: list[str], source_text: str) -> lis
             ) from exc
         if evidence is not None and not isinstance(evidence, str):
             raise VerifierParseError(RejectKind.INVALID_SCHEMA, f"entry {index}: evidence not text")
-        parsed.append(ParsedDecision(triple_id, decision, reason.strip(), evidence or None))
+        parsed.append(ParsedDecision(triple_id, decision, evidence or None))
 
     seen: set[str] = set()
     for entry in parsed:
@@ -132,14 +125,10 @@ def parse_decisions(raw: str, requested_ids: list[str], source_text: str) -> lis
     if missing:
         raise VerifierParseError(RejectKind.MISSING_IDS, f"ids not answered: {sorted(missing)}")
 
-    source = _normalise(source_text)
     for entry in parsed:
         if entry.decision is not Decision.SUPPORTED:
             continue
-        # Normalise first: an empty string is a substring of every source, so a quote of
-        # only spaces or tabs would otherwise pass.
-        quote = _normalise(entry.evidence) if entry.evidence else ""
-        if not quote or quote not in source:
+        if not quote_in_source(entry.evidence, source_text):
             raise VerifierParseError(
                 RejectKind.BAD_EVIDENCE, f"id {entry.triple_id}: quote is not in the source text"
             )
@@ -148,9 +137,7 @@ def parse_decisions(raw: str, requested_ids: list[str], source_text: str) -> lis
 
 REPAIR_MESSAGE = (
     "Your previous reply could not be used: {problem}. Reply again with only valid JSON "
-    'of the form {{"decisions": [{{"id": "...", "decision": "supported|unsupported|uncertain", '
-    '"reason": "...", "evidence": "exact quote or null"}}]}} '
-    "with exactly one entry for every id you were given."
+    "of the form {form} with exactly one entry for every id you were given."
 )
 
 
@@ -239,7 +226,7 @@ def verify_chunk(
     chunk: Chunk,
     extraction: ExtractionResult,
     settings: Settings,
-    max_tokens: int = 2048,
+    max_tokens: int = 4096,
     temperature: float = 0.0,
     max_format_repairs: int = 1,
 ) -> VerificationRecord:
@@ -364,7 +351,12 @@ def verify_chunk(
                         complete,
                     )
                 messages.append({"role": "assistant", "content": raw})
-                messages.append({"role": "user", "content": REPAIR_MESSAGE.format(problem=exc)})
+                messages.append(
+                    {
+                        "role": "user",
+                        "content": REPAIR_MESSAGE.format(problem=exc, form=_ANSWER_FORM),
+                    }
+                )
                 continue
 
             calls.append(
@@ -380,7 +372,6 @@ def verify_chunk(
             chunk_id=chunk.chunk_id,
             triple_id=t.triple_id,
             decision=answers[t.triple_id][0].decision,
-            reason=answers[t.triple_id][0].reason,
             evidence=answers[t.triple_id][0].evidence,
             call_id=answers[t.triple_id][1],
         )
@@ -399,7 +390,7 @@ def verify_chunk(
         verified_triples=verified,
         decisions=decisions,
         calls=calls,
-        usage=total or Usage(),
+        usage=total or Usage(input_tokens=0, output_tokens=0),
         usage_complete=complete,
     )
     return VerificationRecord(result, tuple(raws), None)

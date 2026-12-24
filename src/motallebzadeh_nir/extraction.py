@@ -30,6 +30,7 @@ from motallebzadeh_nir.extraction_types import (
     Usage,
     make_triple_id,
 )
+from motallebzadeh_nir.verification_types import EVIDENCE_RULES
 
 REPAIR_MESSAGE = (
     "Your previous reply could not be used: {problem}. Reply again with only valid JSON "
@@ -110,10 +111,11 @@ class ExtractionConfig:
 
     def system_prompt(self) -> str:
         """The fixed prompt; for ontology-guided data only the allowed schema is added."""
+        prompt = self.prompt.replace("{evidence_rules}", EVIDENCE_RULES)
         if not self.allowed_predicates:
-            return self.prompt
+            return prompt
         listed = ", ".join(self.allowed_predicates)
-        return f"{self.prompt}\nUse only these predicates: {listed}."
+        return f"{prompt}\nUse only these predicates: {listed}."
 
 
 @dataclass(frozen=True)

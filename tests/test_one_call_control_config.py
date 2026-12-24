@@ -11,12 +11,12 @@ def test_one_call_control_config_loads() -> None:
     assert cfg.model_family == "llm-one-call-verify"
     assert cfg.max_format_repairs == 1
     assert cfg.temperature == 0.0
-    assert cfg.max_tokens == 2048
+    assert cfg.max_tokens == 4096
 
 
 def test_one_call_prompt_contains_verification_rules() -> None:
     cfg = ExtractionConfig.from_yaml(CONFIG_PATH)
-    prompt = cfg.prompt
+    prompt = cfg.system_prompt()
     for token in ("supported", "unsupported", "uncertain", "evidence"):
         assert token in prompt, f"missing verification rule: {token}"
 

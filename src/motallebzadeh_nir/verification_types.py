@@ -13,6 +13,26 @@ from motallebzadeh_nir.extraction_types import Status, Triple, Usage
 
 VERIFIER_NODE = "verifier"
 
+# The single rule definition shared by the one-call control (B) and the batched verifier (C).
+EVIDENCE_RULES = (
+    "Judge each triple using ONLY the source text, never your own knowledge:\n"
+    "- supported: the text clearly states the fact.\n"
+    "- unsupported: the text contradicts the fact or does not state it.\n"
+    "- uncertain: the text is ambiguous or gives insufficient evidence.\n"
+    "A supported triple needs evidence: a nonempty quote copied exactly from the source text."
+)
+
+
+def normalise(text: str) -> str:
+    """Collapse whitespace so a quote that only differs in line breaks still matches."""
+    return " ".join(text.split())
+
+
+def quote_in_source(evidence: str | None, source_text: str) -> bool:
+    """True only for a nonempty quote of the source (after whitespace normalisation)."""
+    quote = normalise(evidence) if evidence else ""
+    return bool(quote) and quote in normalise(source_text)
+
 
 class Decision(StrEnum):
     """What the source text says about one triple."""
@@ -31,7 +51,7 @@ class DecisionRecord(BaseModel):
     chunk_id: str = Field(min_length=1)
     triple_id: str = Field(min_length=1)
     decision: Decision
-    reason: str = Field(min_length=1)
+    reason: str | None = None  # written by verifier-v1 only
     evidence: str | None = None
     call_id: str = Field(min_length=1)
 

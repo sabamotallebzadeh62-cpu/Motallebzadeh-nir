@@ -14,11 +14,9 @@ from pathlib import Path
 
 from motallebzadeh_nir.extraction import FailureKind, ParseError, parse_triples
 from motallebzadeh_nir.extraction_types import Chunk, Triple
+from motallebzadeh_nir.verification_types import normalise, quote_in_source
 
-
-def normalise(text: str) -> str:
-    """Collapse whitespace; identical to the verifier's normalisation (PR #35)."""
-    return " ".join(text.split())
+__all__ = ["normalise", "parse_one_call", "read_prepared_inputs"]
 
 
 def parse_one_call(document_id: str, raw: str, source_text: str) -> list[Triple]:
@@ -29,10 +27,8 @@ def parse_one_call(document_id: str, raw: str, source_text: str) -> list[Triple]
     otherwise pass.
     """
     triples = parse_triples(document_id, raw)
-    source = normalise(source_text)
     for triple in triples:
-        quote = normalise(triple.evidence) if triple.evidence else ""
-        if not quote or quote not in source:
+        if not quote_in_source(triple.evidence, source_text):
             raise ParseError(
                 FailureKind.INVALID_SCHEMA,
                 f"triple {triple.triple_id}: evidence is missing or not a quote of the source",
