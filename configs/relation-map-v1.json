@@ -1,0 +1,127 @@
+{
+  "version": "v1",
+  "vocabulary": "public ontology PIDs and relation names in the five KGGen development outputs",
+  "general_rule": "A name equal to a PID, or 'has ' plus a PID, ignoring case, spaces and underscores, maps forward to that PID.",
+  "rules": [
+    {
+      "ontology": "ont_3_airport",
+      "source": "is located in",
+      "status": "mapped",
+      "direction": "forward",
+      "pid": "location",
+      "rationale": "Schema has location (domain to Place)."
+    },
+    {
+      "ontology": "ont_4_building",
+      "source": "is located in",
+      "status": "mapped",
+      "direction": "forward",
+      "pid": "location",
+      "rationale": "Schema has location (domain to Place)."
+    },
+    {
+      "ontology": "ont_11_meanoftransportation",
+      "source": "is located in",
+      "status": "mapped",
+      "direction": "forward",
+      "pid": "location",
+      "rationale": "Schema has location (domain to Place)."
+    },
+    {
+      "ontology": "ont_5_athlete",
+      "source": "is located in",
+      "status": "unsupported",
+      "direction": null,
+      "pid": null,
+      "rationale": "Schema has no location PID."
+    },
+    {
+      "ontology": "ont_8_celestialbody",
+      "source": "is located in",
+      "status": "unsupported",
+      "direction": null,
+      "pid": null,
+      "rationale": "Schema has no location PID."
+    },
+    {
+      "ontology": "ont_3_airport",
+      "source": "is in",
+      "status": "ambiguous",
+      "direction": null,
+      "pid": null,
+      "rationale": "Could be location, city, country or part-of."
+    },
+    {
+      "ontology": "ont_4_building",
+      "source": "is in",
+      "status": "ambiguous",
+      "direction": null,
+      "pid": null,
+      "rationale": "Could be location, city, country or part-of."
+    },
+    {
+      "ontology": "ont_5_athlete",
+      "source": "is in",
+      "status": "ambiguous",
+      "direction": null,
+      "pid": null,
+      "rationale": "Could be location, city, country or part-of."
+    },
+    {
+      "ontology": "ont_11_meanoftransportation",
+      "source": "is in",
+      "status": "ambiguous",
+      "direction": null,
+      "pid": null,
+      "rationale": "Could be location, city, country or part-of."
+    },
+    {
+      "ontology": "ont_8_celestialbody",
+      "source": "is in",
+      "status": "ambiguous",
+      "direction": null,
+      "pid": null,
+      "rationale": "Could be location, city, country or part-of."
+    },
+    {
+      "ontology": "ont_3_airport",
+      "source": "is operating organisation for",
+      "status": "mapped",
+      "direction": "inverse",
+      "pid": "operatingOrganisation",
+      "rationale": "Schema: Airport to Organisation, so subject and object are swapped."
+    },
+    {
+      "ontology": "ont_5_athlete",
+      "source": "is managed by",
+      "status": "mapped",
+      "direction": "forward",
+      "pid": "manager",
+      "rationale": "Schema: Club to Person."
+    },
+    {
+      "ontology": "ont_5_athlete",
+      "source": "plays for",
+      "status": "ambiguous",
+      "direction": null,
+      "pid": null,
+      "rationale": "Could be club, currentclub or a team relation."
+    },
+    {
+      "ontology": "ont_8_celestialbody",
+      "source": "has epoch date",
+      "status": "mapped",
+      "direction": "forward",
+      "pid": "epoch",
+      "rationale": "Names the schema property epoch."
+    },
+    {
+      "ontology": "ont_8_celestialbody",
+      "source": "is formally known as",
+      "status": "ambiguous",
+      "direction": null,
+      "pid": null,
+      "rationale": "Not clearly formerName."
+    }
+  ]
+}
