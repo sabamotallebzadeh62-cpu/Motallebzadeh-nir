@@ -19,7 +19,7 @@ from openai import OpenAI
 from openai.types.chat import ChatCompletion, ChatCompletionMessageParam
 
 from motallebzadeh_nir.config import Settings
-from motallebzadeh_nir.extraction import add_usage
+from motallebzadeh_nir.extraction import RETRYABLE, add_usage
 from motallebzadeh_nir.extraction_types import Chunk, ExtractionResult, Status, Triple, Usage
 from motallebzadeh_nir.verification_types import (
     EVIDENCE_RULES,
@@ -265,27 +265,45 @@ def verify_chunk(
             {"role": "user", "content": _user_message(chunk.text, batch)},
         ]
         for attempt in range(1, last_attempt + 1):
-            call_id = uuid.uuid4().hex[:12]
-            started = time.perf_counter()
-            try:
-                response = client.chat.completions.create(
-                    model=settings.extractor_model,
-                    messages=messages,
-                    max_tokens=max_tokens,
-                    temperature=temperature,
-                    seed=settings.seed,
-                )
-            except openai.OpenAIError as exc:
-                latency = time.perf_counter() - started
-                calls.append(
-                    _call_record(
+            transport_retries = 0
+            while True:
+                call_id = uuid.uuid4().hex[:12]
+                started = time.perf_counter()
+                try:
+                    response = client.chat.completions.create(
+                        model=settings.extractor_model,
+                        messages=messages,
+                        max_tokens=max_tokens,
+                        temperature=temperature,
+                        seed=settings.seed,
+                    )
+                    break
+                except openai.OpenAIError as exc:
+                    latency = time.perf_counter() - started
+                    record = _call_record(
                         chunk, settings, len(batch), call_id, attempt, Usage(), latency, "api_error"
                     )
-                )
-                message = f"{type(exc).__name__}: {exc}"
-                return _failed_record(
-                    chunk, settings, n_input, "api_error", message, calls, raws, total, False
-                )
+                    if transport_retries:
+                        record = record.model_copy(update={"is_retry": True})
+                    calls.append(record)
+                    total = Usage() if total is None else add_usage(total, Usage())
+                    complete = False
+                    # the same transport retry policy as extract(), which B uses
+                    out_of_retries = transport_retries >= settings.llm_max_retries
+                    if out_of_retries or not isinstance(exc, RETRYABLE):
+                        message = f"{type(exc).__name__}: {exc}"
+                        return _failed_record(
+                            chunk,
+                            settings,
+                            n_input,
+                            "api_error",
+                            message,
+                            calls,
+                            raws,
+                            total,
+                            False,
+                        )
+                    transport_retries += 1
 
             latency = time.perf_counter() - started
             used = _response_usage(response)
@@ -377,8 +395,11 @@ def verify_chunk(
         )
         for t in triples
     ]
+    # a kept triple carries the quote that the verifier checked; A's quote stays in A's log
     verified = [
-        t for t, d in zip(triples, decisions, strict=True) if d.decision is Decision.SUPPORTED
+        t.model_copy(update={"evidence": d.evidence})
+        for t, d in zip(triples, decisions, strict=True)
+        if d.decision is Decision.SUPPORTED
     ]
     result = VerificationResult(
         document_id=chunk.document_id,

@@ -40,7 +40,7 @@ REPAIR_MESSAGE = (
 
 _FENCE = re.compile(r"^```(?:json)?\s*(.*?)\s*```$", re.DOTALL)
 
-_RETRYABLE = (openai.APIConnectionError, openai.RateLimitError, openai.InternalServerError)
+RETRYABLE = (openai.APIConnectionError, openai.RateLimitError, openai.InternalServerError)
 
 
 class FailureKind(StrEnum):
@@ -301,7 +301,7 @@ def extract(
                     seed=settings.seed,
                 )
                 break
-            except _RETRYABLE as exc:
+            except RETRYABLE as exc:
                 message = f"{type(exc).__name__}: {exc}"
                 log.append(
                     AttemptRecord(AttemptKind.TRANSPORT_ERROR, Usage(), message, format_attempt)

@@ -20,4 +20,12 @@ and a nonempty source quote for every accepted triple. Neither asks for a writte
 - B's run adds the ontology relation list to its prompt. C does not get that list.
 - B is told not to rename relations, merge entities or add facts.
 - Output formats differ: B returns triples, C returns decisions. The final triples have the
-  same fields. A triple kept by C carries A's evidence; the verifier's quote is in `decisions`.
+  same fields. A triple kept by C carries the verifier's quote; A's quote stays in A's log.
+
+## Retry policy
+
+B and C retry connection, rate-limit and server errors up to `llm_max_retries` times per request,
+and allow one format repair. A failed attempt has unknown usage. C repairs per batch of up to 10.
+
+A difference between B and C is a difference between these two pipelines as a whole; it is not
+evidence about one component.

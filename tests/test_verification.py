@@ -6,6 +6,7 @@ import json
 from types import SimpleNamespace
 from typing import Any, cast
 
+import openai
 import pytest
 from openai import OpenAI
 
@@ -235,3 +236,23 @@ def test_empty_candidate_set_makes_no_call_and_costs_zero() -> None:
     assert record.result.status is Status.OK
     assert completions.calls == []
     assert (record.result.usage.input_tokens, record.result.usage.output_tokens) == (0, 0)
+
+
+def test_kept_triple_carries_the_verified_quote() -> None:
+    made = triple("Marie Curie", "born in", "Warsaw")
+    bad = extraction([made.model_copy(update={"evidence": "from A"})])
+    answer = {"id": bad.triples[0].triple_id, "decision": "supported", "evidence": CHUNK.text}
+    client, _ = make_client([response(json.dumps({"decisions": [answer]}))])
+    result = verify_chunk(client, CHUNK, bad, settings()).result
+    assert result.verified_triples[0].evidence == CHUNK.text
+
+
+def test_transport_error_is_retried_like_in_b() -> None:
+    data = extraction([triple("Paris", "capital", "France")])
+    answer = {"id": data.triples[0].triple_id, "decision": "uncertain", "evidence": None}
+    error = openai.APIConnectionError(request=cast(Any, None))
+    client, completions = make_client([error, response(json.dumps({"decisions": [answer]}))])
+    result = verify_chunk(client, CHUNK, data, settings()).result
+    assert result.status is Status.OK
+    assert len(completions.calls) == 2
+    assert result.usage_complete is False
