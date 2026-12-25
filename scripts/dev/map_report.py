@@ -23,11 +23,12 @@ methods = {
     "C": {i: c[i]["verified_triples"] for i in ids},
     "D": {i: kggen[i]["clustered"] or [] for i in ids},
 }
-pids = {}
+pids, ranges = {}, {}
 for i in ids:
     name = onto[i].removeprefix("ont_")
     schema = json.loads((onto_dir / f"{name}_ontology.json").read_text())
     pids[i] = [r["pid"] for r in schema["relations"]]
+    ranges[i] = {r["pid"]: r.get("range", "") for r in schema["relations"]}
 
 
 def official(label, preds):
@@ -75,7 +76,7 @@ lines = [
 ]
 unmatched = set()
 for method, raw in methods.items():
-    mapped = {i: [map_triple(t, onto[i], pids[i], rules) for t in raw[i]] for i in ids}
+    mapped = {i: [map_triple(t, onto[i], pids[i], rules, ranges[i]) for t in raw[i]] for i in ids}
     for variant, preds in (("original", raw), ("mapped", mapped)):
         total = sum(len(preds[i]) for i in ids)
         missing = [
@@ -93,12 +94,15 @@ for method, raw in methods.items():
 
 digest = hashlib.sha256(MAP.read_bytes()).hexdigest()
 report = [
-    "# Relation map v1 (#43)",
+    "# Relation map v1.1 (#43), exploratory",
     "",
     f"Map SHA-256: `{digest}`",
     "Five matched development sentences, one per ontology. No model calls.",
     "D is the clustered KGGen graph; its one failed sentence counts as an empty prediction.",
     "No unit or entity normalisation beyond case, spaces and underscores.",
+    "Type check: a renamed triple needs a digit for number or date ranges, and a non-numeric",
+    "object for entity ranges. Predictions carry no entity types, so classes are not verified.",
+    "Five sentences only; some rules come from these KGGen outputs: D is likely optimistic.",
     "",
     *lines,
     "",

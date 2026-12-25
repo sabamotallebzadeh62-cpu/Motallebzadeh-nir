@@ -1,5 +1,5 @@
 {
-  "version": "v1",
+  "version": "v1.1",
   "vocabulary": "public ontology PIDs and relation names in the five KGGen development outputs",
   "general_rule": "A name equal to a PID, or 'has ' plus a PID, ignoring case, spaces and underscores, maps forward to that PID.",
   "rules": [
@@ -9,7 +9,9 @@
       "status": "mapped",
       "direction": "forward",
       "pid": "location",
-      "rationale": "Schema has location (domain to Place)."
+      "rationale": "Schema has location (domain to Place).",
+      "domain": "Airport",
+      "range": "Place"
     },
     {
       "ontology": "ont_4_building",
@@ -17,7 +19,9 @@
       "status": "mapped",
       "direction": "forward",
       "pid": "location",
-      "rationale": "Schema has location (domain to Place)."
+      "rationale": "Schema has location (domain to Place).",
+      "domain": "Building",
+      "range": "Place"
     },
     {
       "ontology": "ont_11_meanoftransportation",
@@ -25,7 +29,9 @@
       "status": "mapped",
       "direction": "forward",
       "pid": "location",
-      "rationale": "Schema has location (domain to Place)."
+      "rationale": "Schema has location (domain to Place).",
+      "domain": "MeanOfTransportation",
+      "range": "Place"
     },
     {
       "ontology": "ont_5_athlete",
@@ -33,7 +39,9 @@
       "status": "unsupported",
       "direction": null,
       "pid": null,
-      "rationale": "Schema has no location PID."
+      "rationale": "Schema has no location PID.",
+      "domain": null,
+      "range": null
     },
     {
       "ontology": "ont_8_celestialbody",
@@ -41,7 +49,9 @@
       "status": "unsupported",
       "direction": null,
       "pid": null,
-      "rationale": "Schema has no location PID."
+      "rationale": "Schema has no location PID.",
+      "domain": null,
+      "range": null
     },
     {
       "ontology": "ont_3_airport",
@@ -49,7 +59,9 @@
       "status": "ambiguous",
       "direction": null,
       "pid": null,
-      "rationale": "Could be location, city, country or part-of."
+      "rationale": "Could be location, city, country or part-of.",
+      "domain": null,
+      "range": null
     },
     {
       "ontology": "ont_4_building",
@@ -57,7 +69,9 @@
       "status": "ambiguous",
       "direction": null,
       "pid": null,
-      "rationale": "Could be location, city, country or part-of."
+      "rationale": "Could be location, city, country or part-of.",
+      "domain": null,
+      "range": null
     },
     {
       "ontology": "ont_5_athlete",
@@ -65,7 +79,9 @@
       "status": "ambiguous",
       "direction": null,
       "pid": null,
-      "rationale": "Could be location, city, country or part-of."
+      "rationale": "Could be location, city, country or part-of.",
+      "domain": null,
+      "range": null
     },
     {
       "ontology": "ont_11_meanoftransportation",
@@ -73,7 +89,9 @@
       "status": "ambiguous",
       "direction": null,
       "pid": null,
-      "rationale": "Could be location, city, country or part-of."
+      "rationale": "Could be location, city, country or part-of.",
+      "domain": null,
+      "range": null
     },
     {
       "ontology": "ont_8_celestialbody",
@@ -81,7 +99,9 @@
       "status": "ambiguous",
       "direction": null,
       "pid": null,
-      "rationale": "Could be location, city, country or part-of."
+      "rationale": "Could be location, city, country or part-of.",
+      "domain": null,
+      "range": null
     },
     {
       "ontology": "ont_3_airport",
@@ -89,7 +109,9 @@
       "status": "mapped",
       "direction": "inverse",
       "pid": "operatingOrganisation",
-      "rationale": "Schema: Airport to Organisation, so subject and object are swapped."
+      "rationale": "Schema: Airport to Organisation, so subject and object are swapped.",
+      "domain": "Airport",
+      "range": "Organisation"
     },
     {
       "ontology": "ont_5_athlete",
@@ -97,7 +119,9 @@
       "status": "mapped",
       "direction": "forward",
       "pid": "manager",
-      "rationale": "Schema: Club to Person."
+      "rationale": "Schema: Club to Person.",
+      "domain": "Club",
+      "range": "Person"
     },
     {
       "ontology": "ont_5_athlete",
@@ -105,7 +129,9 @@
       "status": "ambiguous",
       "direction": null,
       "pid": null,
-      "rationale": "Could be club, currentclub or a team relation."
+      "rationale": "Could be club, currentclub or a team relation.",
+      "domain": null,
+      "range": null
     },
     {
       "ontology": "ont_8_celestialbody",
@@ -113,7 +139,9 @@
       "status": "mapped",
       "direction": "forward",
       "pid": "epoch",
-      "rationale": "Names the schema property epoch."
+      "rationale": "Names the schema property epoch.",
+      "domain": "CelestialBody",
+      "range": "number"
     },
     {
       "ontology": "ont_8_celestialbody",
@@ -121,7 +149,9 @@
       "status": "ambiguous",
       "direction": null,
       "pid": null,
-      "rationale": "Not clearly formerName."
+      "rationale": "Not clearly formerName.",
+      "domain": null,
+      "range": null
     }
   ]
 }

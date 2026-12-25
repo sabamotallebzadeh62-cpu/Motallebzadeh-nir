@@ -33,3 +33,13 @@ def test_inverse_rule_swaps_direction() -> None:
 def test_name_variants_of_a_pid() -> None:
     assert run("is part of", "ont_4_building", ["isPartOf"])["predicate"] == "isPartOf"
     assert run("has club", "ont_5_athlete", ["club"])["predicate"] == "club"
+
+
+def test_type_check_blocks_a_wrong_object() -> None:
+    triple = {"subject": "s", "predicate": "has runway length", "object": "Thurleigh"}
+    ranges = {"runwayLength": "number"}
+    result = map_triple(triple, "ont_3_airport", ["runwayLength"], RULES, ranges)
+    assert result["predicate"] == "has runway length"
+    triple["object"] = "1095"
+    result = map_triple(triple, "ont_3_airport", ["runwayLength"], RULES, ranges)
+    assert result["predicate"] == "runwayLength"
