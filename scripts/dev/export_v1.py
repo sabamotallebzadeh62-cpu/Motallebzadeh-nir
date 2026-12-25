@@ -3,16 +3,9 @@ import json
 import subprocess
 from pathlib import Path
 
-from score import A, B, base, jl, key
-from usage import known_usage
-
-
-def unique(rows, field):
-    out = {}
-    for r in rows:
-        assert r[field] not in out, f"duplicate: {r[field]}"
-        out[r[field]] = r
-    return out
+from metrics import macro, scores
+from score import A, B, base, jl, key, unique
+from usage import attempts, known_usage
 
 
 def raw(runs):
@@ -48,11 +41,11 @@ for m, res in data.items():
         gold = {key(*t) for t in case["gt_triples"]}
         pred = {key(*t) for t in case["filtered_llm_triples"]}
         hit = len(gold & pred)
-        precision = hit / len(pred) if pred else 0.0
-        recall = hit / len(gold) if gold else 0.0
-        f1 = 2 * precision * recall / (precision + recall) if hit else 0.0
+        precision, recall, f1 = scores(hit, len(pred), len(gold))
         for name, value in [("precision", precision), ("recall", recall), ("f1", f1)]:
             assert abs(value - float(case[name])) <= 0.0051, (m, i, name)
+        if m == "C":
+            assert row["a_run_id"] == data["A"][i]["run_id"], f"wrong parent A run: {i}"
         own = known_usage(row)
         first = known_usage(data["A"][i]) if m == "C" else (0, 0, 0)
         run_id = row["a_run_id"] if m == "C" else row["run_id"]
@@ -75,16 +68,23 @@ for m, res in data.items():
                 "in_known": own[0] + first[0],
                 "out_known": own[1] + first[1],
                 "unknown_attempts": own[2] + first[2],
+                "attempted_calls": len(attempts(row))
+                + (len(attempts(data["A"][i])) if m == "C" else 0),
                 "spend_in": own[0],
                 "spend_out": own[1],
             }
         )
     rows += mine
     s = {"method": m, "rows": len(mine), "failed": sum(r["status"] != "ok" for r in mine)}
-    for col in ("P", "R", "F1"):
-        means = [sum(r[col] for r in mine if r["ontology"] == n) / 6 for n in names]
-        s[col] = round(sum(means) / 5, 4)
-    for col in ("in_known", "out_known", "unknown_attempts", "spend_in", "spend_out"):
+    s.update({k: round(v, 4) for k, v in zip(("P", "R", "F1"), macro(mine), strict=True)})
+    for col in (
+        "in_known",
+        "out_known",
+        "unknown_attempts",
+        "attempted_calls",
+        "spend_in",
+        "spend_out",
+    ):
         s[col] = sum(r[col] for r in mine)
     s["avg_total_known"] = round((s["in_known"] + s["out_known"]) / 30, 1)
     summary.append(s)

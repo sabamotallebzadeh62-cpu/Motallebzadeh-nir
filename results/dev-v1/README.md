@@ -13,3 +13,11 @@ Regenerate offline (needs the local data/ logs):
 - P, R and F1 are computed without intermediate rounding from the official
   evaluator's filtered triples, and checked against its two-decimal scores.
 - `group_id` comes from `configs/data-manifest.json` at a0321e6 and is an approximation.
+
+## After review (25 December)
+
+- Results are preliminary (v1 prompts, 30 development sentences).
+- Verifier usage is counted per call from `calls[]`; incomplete calls are reported separately.
+- The export rejects duplicate IDs and a C row whose parent is not the A run of that sentence.
+- `removals_check.py` reruns the export and writes `removals-audit.md`.
+- Elapsed time was not recorded per A/B attempt in v1.

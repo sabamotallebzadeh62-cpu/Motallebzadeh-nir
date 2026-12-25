@@ -24,6 +24,14 @@ def jl(path):
         return [json.loads(line) for line in fh]
 
 
+def unique(rows, field):
+    out = {}
+    for r in rows:
+        assert r[field] not in out, f"duplicate: {r[field]}"
+        out[r[field]] = r
+    return out
+
+
 def logs(runs):
     return {r["document_id"]: r for x in runs for r in jl(f"data/logs/{x}/extraction_raw.jsonl")}
 
@@ -41,7 +49,7 @@ def tokens(r):
 
 base = "data/prepared/text2kgbench/dev_"
 onto = {r["id"]: r["ontology"] for r in jl(base + "inputs.jsonl")}
-gold = {r["id"]: r["triples"] for r in jl(base + "references.jsonl")}
+gold = {i: r["triples"] for i, r in unique(jl(base + "references.jsonl"), "id").items()}
 a, b = logs(A), logs(B)
 c = {r["document_id"]: r for r in jl("data/dev_run/C.jsonl")}
 assert set(a) == set(b) == set(c) == set(gold), "missing sentences"
