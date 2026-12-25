@@ -256,3 +256,54 @@ def test_transport_error_is_retried_like_in_b() -> None:
     assert result.status is Status.OK
     assert len(completions.calls) == 2
     assert result.usage_complete is False
+
+
+def one(t: Triple, decision: str = "uncertain", evidence: str | None = None) -> dict[str, Any]:
+    return {"id": t.triple_id, "decision": decision, "evidence": evidence}
+
+
+def test_success_after_timeout_is_marked_as_a_retry() -> None:
+    born = triple("Marie Curie", "born in", "Warsaw")
+    error = openai.APIConnectionError(request=cast(Any, None))
+    client, _ = make_client([error, response(answer(one(born)))])
+    result = verify_chunk(client, CHUNK, extraction([born]), settings()).result
+    assert [c.is_retry for c in result.calls] == [False, True]
+
+
+def test_later_batch_failure_keeps_earlier_decisions() -> None:
+    many = [triple("Marie Curie", "related to", f"thing {i}") for i in range(11)]
+    first = answer(*[one(t) for t in many[:10]])
+    client, _ = make_client([response(first), response("bad"), response("bad")])
+    result = verify_chunk(client, CHUNK, extraction(many), settings()).result
+    assert (result.status, result.partial) == (Status.FAILED, True)
+    assert len(result.decisions) == 10
+    assert result.verified_triples == []
+
+
+def test_one_repair_recovers() -> None:
+    born = triple("Marie Curie", "born in", "Warsaw")
+    client, _ = make_client([response("bad"), response(answer(one(born)))])
+    result = verify_chunk(client, CHUNK, extraction([born]), settings()).result
+    assert (result.status, result.partial) == (Status.OK, False)
+
+
+@pytest.mark.parametrize("case", ["repeated", "missing", "extra"])
+def test_decision_ids_must_match_exactly(case: str) -> None:
+    born = triple("Marie Curie", "born in", "Warsaw")
+    other = triple("Marie Curie", "worked in", "Paris")
+    entries = {
+        "repeated": [one(born), one(born)],
+        "missing": [],
+        "extra": [one(born), one(other)],
+    }[case]
+    with pytest.raises(VerifierParseError):
+        parse_decisions(answer(*entries), [born.triple_id], SOURCE)
+
+
+@pytest.mark.parametrize("evidence", ["A invented this", None])
+def test_supported_without_a_real_quote_fails(evidence: str | None) -> None:
+    born = triple("Marie Curie", "born in", "Warsaw")
+    client, _ = make_client([response(answer(one(born, "supported", evidence)))] * 2)
+    result = verify_chunk(client, CHUNK, extraction([born]), settings()).result
+    assert result.status is Status.FAILED
+    assert result.verified_triples == []

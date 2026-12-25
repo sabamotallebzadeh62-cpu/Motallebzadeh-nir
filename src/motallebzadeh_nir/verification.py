@@ -179,6 +179,7 @@ def _call_record(
     usage: Usage,
     latency_s: float,
     outcome: str,
+    retried: bool = False,
 ) -> CallRecord:
     return CallRecord(
         call_id=call_id,
@@ -188,7 +189,7 @@ def _call_record(
         prompt_version=PROMPT_VERSION,
         n_triples=n_triples,
         attempt=attempt,
-        is_retry=attempt > 1,
+        is_retry=retried or attempt > 1,
         usage=usage,
         latency_s=latency_s,
         outcome=outcome,
@@ -205,6 +206,7 @@ def _failed_record(
     raws: list[str],
     usage: Usage | None,
     usage_complete: bool = True,
+    decisions: list[DecisionRecord] | None = None,
 ) -> VerificationRecord:
     result = VerificationResult(
         document_id=chunk.document_id,
@@ -214,11 +216,31 @@ def _failed_record(
         status=Status.FAILED,
         n_input=n_input,
         calls=calls,
+        decisions=decisions or [],
+        partial=bool(decisions),
         error=f"{kind}: {message}",
         usage=usage or Usage(),
         usage_complete=usage_complete,
     )
     return VerificationRecord(result, tuple(raws), kind)
+
+
+def _decisions(
+    chunk: Chunk, triples: list[Triple], answers: dict[str, tuple[ParsedDecision, str]]
+) -> list[DecisionRecord]:
+    """One record for every candidate answered so far, in candidate order."""
+    return [
+        DecisionRecord(
+            document_id=chunk.document_id,
+            chunk_id=chunk.chunk_id,
+            triple_id=t.triple_id,
+            decision=answers[t.triple_id][0].decision,
+            evidence=answers[t.triple_id][0].evidence,
+            call_id=answers[t.triple_id][1],
+        )
+        for t in triples
+        if t.triple_id in answers
+    ]
 
 
 def verify_chunk(
@@ -281,10 +303,16 @@ def verify_chunk(
                 except openai.OpenAIError as exc:
                     latency = time.perf_counter() - started
                     record = _call_record(
-                        chunk, settings, len(batch), call_id, attempt, Usage(), latency, "api_error"
+                        chunk,
+                        settings,
+                        len(batch),
+                        call_id,
+                        attempt,
+                        Usage(),
+                        latency,
+                        "api_error",
+                        retried=transport_retries > 0,
                     )
-                    if transport_retries:
-                        record = record.model_copy(update={"is_retry": True})
                     calls.append(record)
                     total = Usage() if total is None else add_usage(total, Usage())
                     complete = False
@@ -302,6 +330,7 @@ def verify_chunk(
                             raws,
                             total,
                             False,
+                            decisions=_decisions(chunk, triples, answers),
                         )
                     transport_retries += 1
 
@@ -313,7 +342,15 @@ def verify_chunk(
             if not response.choices:
                 calls.append(
                     _call_record(
-                        chunk, settings, len(batch), call_id, attempt, used, latency, "no_choices"
+                        chunk,
+                        settings,
+                        len(batch),
+                        call_id,
+                        attempt,
+                        used,
+                        latency,
+                        "no_choices",
+                        retried=transport_retries > 0,
                     )
                 )
                 return _failed_record(
@@ -326,6 +363,7 @@ def verify_chunk(
                     raws,
                     total,
                     complete,
+                    decisions=_decisions(chunk, triples, answers),
                 )
             choice = response.choices[0]
             raw = choice.message.content or ""
@@ -334,7 +372,15 @@ def verify_chunk(
             if choice.finish_reason == "length":
                 calls.append(
                     _call_record(
-                        chunk, settings, len(batch), call_id, attempt, used, latency, "truncated"
+                        chunk,
+                        settings,
+                        len(batch),
+                        call_id,
+                        attempt,
+                        used,
+                        latency,
+                        "truncated",
+                        retried=transport_retries > 0,
                     )
                 )
                 return _failed_record(
@@ -347,13 +393,22 @@ def verify_chunk(
                     raws,
                     total,
                     complete,
+                    decisions=_decisions(chunk, triples, answers),
                 )
             try:
                 parsed = parse_decisions(raw, batch_ids, chunk.text)
             except VerifierParseError as exc:
                 calls.append(
                     _call_record(
-                        chunk, settings, len(batch), call_id, attempt, used, latency, exc.kind.value
+                        chunk,
+                        settings,
+                        len(batch),
+                        call_id,
+                        attempt,
+                        used,
+                        latency,
+                        exc.kind.value,
+                        retried=transport_retries > 0,
                     )
                 )
                 if attempt == last_attempt:
@@ -367,6 +422,7 @@ def verify_chunk(
                         raws,
                         total,
                         complete,
+                        decisions=_decisions(chunk, triples, answers),
                     )
                 messages.append({"role": "assistant", "content": raw})
                 messages.append(
@@ -378,23 +434,23 @@ def verify_chunk(
                 continue
 
             calls.append(
-                _call_record(chunk, settings, len(batch), call_id, attempt, used, latency, "ok")
+                _call_record(
+                    chunk,
+                    settings,
+                    len(batch),
+                    call_id,
+                    attempt,
+                    used,
+                    latency,
+                    "ok",
+                    retried=transport_retries > 0,
+                )
             )
             for entry in parsed:
                 answers[entry.triple_id] = (entry, call_id)
             break
 
-    decisions = [
-        DecisionRecord(
-            document_id=chunk.document_id,
-            chunk_id=chunk.chunk_id,
-            triple_id=t.triple_id,
-            decision=answers[t.triple_id][0].decision,
-            evidence=answers[t.triple_id][0].evidence,
-            call_id=answers[t.triple_id][1],
-        )
-        for t in triples
-    ]
+    decisions = _decisions(chunk, triples, answers)
     # a kept triple carries the quote that the verifier checked; A's quote stays in A's log
     verified = [
         t.model_copy(update={"evidence": d.evidence})

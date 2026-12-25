@@ -96,6 +96,7 @@ class VerificationResult(BaseModel):
     error: str | None = None
     usage: Usage = Field(default_factory=Usage)
     usage_complete: bool = True  # False if any call's consumption is unknown
+    partial: bool = False  # failed, but decisions of earlier batches are kept for audit
 
     @model_validator(mode="after")
     def _check_status(self) -> "VerificationResult":

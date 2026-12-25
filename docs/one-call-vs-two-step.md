@@ -1,25 +1,17 @@
-# One-call control vs two-step method — prompt differences
+# One-call control (B) and two-step method (C), rules v2
 
-Issue: #15 (one-call control with verifier instructions)
+Issues: #15, #42. Details and prompt hashes: `verification-rules-v2.md`.
 
-## Same across both methods
-- Source text: same development data (`data/dev/text2kgbench_dev_chunks.jsonl`)
-- Allowed schema: same triple schema (subject, predicate, object, evidence)
-- Model: same model, resolved from `.env` (not hard-coded in the config)
-- Final output contract: `{"triples": [{"subject","predicate","object","evidence"}]}`
-- Verification rules: supported / unsupported / uncertain, source text only, exact evidence quote
+## Same in both
+- Source text and model (from `.env`), temperature 0, max output 4096 per request.
+- One definition of the evidence rules; a supported triple needs a nonempty source quote.
+- The same transport retry policy and one format repair.
 
-## Different (execution structure only)
-- Two-step: one extraction call, then a separate verifier call over the candidates
-- One-call: extraction and verification rules are combined in a single prompt, with one normal
-  generation call that checks its candidate triples before returning the final supported triples
-- `max_format_repairs: 1` is a bounded format-repair retry. Any retry is counted and disclosed;
-  no equal-budget claim is made between the two methods.
+## Different
+- Candidates: B generates and filters them in one call; C filters the saved triples of A.
+- Ontology: B's prompt lists the allowed relations; C's does not.
+- Batching: B answers once per sentence; C in batches of up to 10 candidates.
+- Output: B returns supported triples; C returns a decision for every candidate ID.
 
-## Explicitly not added
-- No entity canonicalization
-- No relation renaming
-- No external evidence or facts beyond the given text
-
-This keeps the comparison about execution structure, not about extra canonicalization or
-external evidence.
+B versus C therefore compares two complete workflows. It does not show the effect of one
+component, of graph structure or of written rationales. Each of those needs its own control.
