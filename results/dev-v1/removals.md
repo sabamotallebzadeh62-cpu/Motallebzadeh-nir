@@ -17,3 +17,14 @@ It would not remove the other two. Its effect on scores was not computed.
 ## Conclusion
 The whole F1 gain of C over A (about 0.55 points) comes from the Buick case, which depends on relation direction.
 These three cases do not show that the verifier improves factual accuracy.
+
+## Genuine errors vs annotation ambiguity
+Checked against the source sentence and the gold triples.
+
+| Removed triple | Class | Why |
+|---|---|---|
+| Buick, successor, Pontiac | Annotation ambiguity | The text supports the relation; only the direction convention of "successor" differs from gold |
+| Alan B Miller Hall, architect, Robert A M Stern | Genuine verifier error | "designer" of a building supports "architect", and gold contains the fact |
+| Aleksandr Prudnikov, currentclub, FC Kuban Krasnodar | Ambiguity (relation choice) | The text says he also plays there; gold records it as "club" |
+
+None of the three is clearly a genuine extraction error.
