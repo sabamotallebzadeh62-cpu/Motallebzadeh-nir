@@ -1,0 +1,14 @@
+category,stage,calls,input_tokens,output_tokens,total_tokens,source
+known_past,A,30,9193,15316,24509,dev-v1 table 800b05c
+known_past,B,31,11863,31746,43609,dev-v1 table 800b05c; one attempt unknown
+known_past,C verification,30,10504,20643,31147,dev-v1 table 800b05c; A not included
+known_past,D KGGen,83,33437,24922,58359,kggen-audit d462966
+unknown_past,failed B attempt (connection error),,,,,not counted as zero
+unknown_past,first one-sentence smoke test,,,,,not counted as zero
+unknown_past,gateway totals and any other probes,,,,,not counted as zero
+forecast,A,300,91930,153160,245090,mean of 30 sentences x 300
+forecast,B,310,118630,317460,436090,mean of 30 sentences x 300
+forecast,C verification,300,105040,206430,311470,mean of 30 sentences x 300
+forecast,D KGGen,1660,668740,498440,1167180,mean of 5 sentences x 100
+reserve,20% of forecast,,,,431966,
+headroom,"cap minus known past, forecast, reserve",,,,250580,unknown past usage comes out of this

@@ -63,7 +63,7 @@ def protocol_hash(
 
     Resource limits are left out, so a run stopped by a limit can be resumed with a higher one.
     """
-    protocol = {k: v for k, v in protocol.items() if not k.startswith("max_")} | {
+    protocol = {k: v for k, v in protocol.items() if not k.startswith(("max_", "past_"))} | {
         k: protocol[k] for k in ("max_tokens", "max_format_repairs")
     }
     extra = [
@@ -106,8 +106,12 @@ class Ledger:
             if row["protocol"] != self.hash:
                 raise ValueError("ledger belongs to another protocol")
             if row["type"] == "sent":
+                if row["request"] in self.sent:
+                    raise ValueError(f"duplicate request: {row['request']}")
                 self.sent[row["request"]] = row
             elif row["type"] == "reply":
+                if row["request"] not in self.sent or row["request"] in self.replies:
+                    raise ValueError(f"duplicate or unmatched reply: {row['request']}")
                 self.replies[row["request"]] = row
             else:
                 item = Item(*row["item"])
@@ -141,6 +145,26 @@ class Ledger:
             ),
         }
 
+    def charged(self, stage: str | None = None) -> int:
+        """Tokens held against a limit: reported usage, or the reservation if any is unknown."""
+        total = 0
+        for number, sent in self.sent.items():
+            if stage is not None and sent["item"][1] != stage:
+                continue
+            reply = self.replies.get(number, {})
+            used = reply.get("input_tokens"), reply.get("output_tokens")
+            known = sum(x or 0 for x in used)
+            total += max(known, sent["reserved"]) if None in used else known
+        return total
+
+
+def worst_case(kwargs: dict[str, Any]) -> int:
+    """Upper bound for one request: one token per input byte, chat overhead, full output."""
+    limit = kwargs.get("max_tokens")
+    if not isinstance(limit, int) or limit <= 0:
+        raise LimitError("request without an output limit")
+    return limit + sum(len(m["content"].encode()) + 64 for m in kwargs["messages"])
+
 
 class CountingClient:
     """Wraps the client so that every request is limited and logged, retries included."""
@@ -161,13 +185,21 @@ class CountingClient:
         used = self.ledger.totals()
         if used["requests"] >= self.protocol["max_requests"]:
             raise LimitError("request limit")
-        if used["input_tokens"] + used["output_tokens"] >= self.protocol["max_total_tokens"]:
-            raise LimitError("token limit (known tokens)")
+        need = worst_case(kwargs)
+        held = self.protocol["past_tokens"] + self.ledger.charged()
+        if held + need > self.protocol["max_total_tokens"]:
+            raise LimitError("project token cap")
+        assert self.item is not None
+        stage = self.item.method
+        if self.ledger.charged(stage) + need > self.protocol["max_stage_tokens"][stage]:
+            raise LimitError(f"stage token limit: {stage}")
         if self.clock() - self.started >= self.protocol["max_seconds"]:
             raise LimitError("time limit")
         number = len(self.ledger.sent) + 1
         settings = {k: v for k, v in kwargs.items() if k != "messages"}
-        row = self.ledger.write("sent", request=number, item=self.item, settings=settings)
+        row = self.ledger.write(
+            "sent", request=number, item=self.item, settings=settings, reserved=need
+        )
         self.ledger.sent[number] = row
         response = self.client.chat.completions.create(**kwargs)
         usage = response.usage
@@ -179,6 +211,8 @@ class CountingClient:
             finish_reason=response.choices[0].finish_reason if response.choices else None,
         )
         self.ledger.replies[number] = reply
+        if usage and usage.prompt_tokens + usage.completion_tokens > need:
+            raise LimitError("reported usage is above the reservation")
         return response
 
 

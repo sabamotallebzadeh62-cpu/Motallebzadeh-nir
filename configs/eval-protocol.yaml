@@ -16,6 +16,9 @@ max_format_repairs: 1
 transport_retries: 2
 # Resource limits (requests include every retry). Proposed values, to be agreed in #18.
 max_requests: 4000
-# 3,000,000 minus 157,624 known past spend; unknown past usage is not included.
-max_total_tokens: 2842376
+# Whole-project cap; past_tokens is the known past spend (unknown past usage is not in it).
+max_total_tokens: 3000000
+past_tokens: 157624
+# Stage ceilings: forecast plus 20% (results/budget-ledger.csv). D is not run by this runner yet.
+max_stage_tokens: {A: 294108, B: 523308, C: 373764, D: 1400616}
 max_seconds: 86400

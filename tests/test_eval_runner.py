@@ -30,7 +30,9 @@ PROTOCOL: dict[str, Any] = {
     "max_format_repairs": 1,
     "transport_retries": 2,
     "max_requests": 100,
-    "max_total_tokens": 10_000,
+    "max_total_tokens": 100_000,
+    "past_tokens": 0,
+    "max_stage_tokens": {"A": 100_000, "B": 100_000, "C": 100_000},
     "max_seconds": 60,
 }
 
@@ -212,3 +214,48 @@ def test_fingerprint_changes_with_settings_and_inputs() -> None:
     assert er.fingerprint(PROTOCOL | {"temperature": 1.0}, [TEXTS["s1"]], ["prompt"]) != base
     assert er.fingerprint(PROTOCOL, [TEXTS["s2"]], ["prompt"]) != base
     assert er.fingerprint(PROTOCOL, [TEXTS["s1"]], ["other"]) != base
+
+
+def test_next_call_is_refused_before_it_can_pass_the_cap(tmp_path: Path) -> None:
+    items = er.schedule("eval", ["s1"], 1, 0)
+    for limits in (
+        {"past_tokens": 99_999},
+        {"max_total_tokens": 150},
+        {"max_stage_tokens": {"A": 150, "B": 100_000, "C": 100_000}},
+    ):
+        fake = Fake()
+        _, client = start(tmp_path / str(len(list(tmp_path.iterdir()))), fake, items, **limits)
+        with pytest.raises(er.LimitError):
+            go(client, items)
+        assert fake.seen == []
+
+
+def test_unknown_usage_keeps_its_reservation_and_known_tokens(tmp_path: Path) -> None:
+    answers = [reply("bad", usage=False), reply('{"triples": []}')]
+    items = [er.Item("eval", "A", 1, "s1")]
+    ledger, client = start(tmp_path / "l", Fake(lambda k: answers.pop(0)), items)
+    go(client, items)
+    assert ledger.charged() == ledger.sent[1]["reserved"] + 7
+
+
+def test_usage_above_reservation_or_no_output_limit_stops(tmp_path: Path) -> None:
+    with pytest.raises(er.LimitError):
+        er.worst_case({"messages": []})
+    big = reply('{"triples": []}')
+    big.usage.completion_tokens = 10**6
+    items = [er.Item("eval", "A", 1, "s1")]
+    _, client = start(tmp_path / "l", Fake(lambda k: big), items)
+    with pytest.raises(er.LimitError):
+        go(client, items)
+
+
+def test_resume_does_not_charge_finished_rows_again(tmp_path: Path) -> None:
+    items = er.schedule("eval", ["s1"], 1, 0)
+    ledger, client = start(tmp_path / "l", Fake(), items)
+    go(client, items)
+    spent = ledger.charged()
+    assert spent == 3 * 7  # A is used by C but paid once
+    fake = Fake()
+    ledger, client = start(tmp_path / "l", fake, items)
+    go(client, items)
+    assert (fake.seen, ledger.charged()) == ([], spent)

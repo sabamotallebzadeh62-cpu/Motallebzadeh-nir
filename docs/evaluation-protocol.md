@@ -58,11 +58,17 @@ B versus C compares complete workflows, not graph structure alone.
 | Headroom under 3,000,000 | 250,580 |
 
 Unknown and not included: one failed B attempt, the first smoke test, gateway totals.
+Details: `results/budget-ledger.csv`.
+**Risk:** if every KGGen sentence cost as much as the largest of the five (15,550), evaluation
+plus 20% reserve plus past spend would be about 3,214,804 tokens, above the cap by about 214,804.
 The D forecast rests on five sentences. The supervisor has since asked to count tokens rather
 than limit them; whether the 3,000,000 cap still applies must be confirmed.
 
 Limits (proposed): 4,000 requests and 24 hours per run for A-C, in `configs/eval-protocol.yaml`.
-KGGen needs its own request limit, including DSPy fallbacks.
+Before each A-C request the runner reserves a worst case (input bytes, chat overhead and the
+full output limit) and refuses it if the project cap or a stage ceiling could be passed. A request
+with unknown usage keeps its reservation. KGGen is not under this guard yet, including DSPy
+fallbacks, and the gateway quota is not checked.
 
 ## Stop rule
 Stop before the next request when a limit is reached, when settings or the fingerprint differ,
@@ -70,7 +76,7 @@ or when a ledger is inconsistent. No sample reduction or model substitution with
 
 ## Open before "go"
 1. Approval of checkpoint, temperature, seeds, threshold, interval and limits.
-2. #41, #14 and #43 reviewed; #45 ledger and spending guard (no reservation of open calls yet).
+2. #41, #14 and #43 reviewed; #45 reviewed; KGGen brought under the spending guard.
 3. KGGen output-limit pilot: D keeps 4,096 unless a new limit is agreed.
 4. #46: run D, load the real evaluation inputs, score each repeat.
 5. Ontology approval (PR #39).
