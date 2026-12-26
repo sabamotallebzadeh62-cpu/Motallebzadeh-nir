@@ -197,6 +197,9 @@ def run(
         raise ValueError("ledger fingerprint does not match these settings and inputs")
     settings = settings.model_copy(update={"llm_max_retries": protocol["transport_retries"]})
     shared = {k: protocol[k] for k in ("max_tokens", "temperature", "max_format_repairs")}
+    seeds = protocol["seeds"]
+    if len(set(seeds)) != len(seeds) or max(i.repeat for i in items) > len(seeds):
+        raise ValueError("need one distinct seed for every repeat")
     for item in items:
         if item in ledger.results or item.method == "D":
             continue
@@ -204,11 +207,12 @@ def run(
         row = texts[item.sentence_id]
         chunk = Chunk(document_id=row["id"], chunk_id=row["id"], text=row["text"])
         api = cast(OpenAI, client)
+        repeat_settings = settings.model_copy(update={"seed": seeds[item.repeat - 1]})
         parent = None
         if item.method == "C":
             a = ExtractionResult.model_validate(ledger.results[item._replace(method="A")]["result"])
             parent = ledger.parent_of(item)
-            result: Any = verify_chunk(api, chunk, a, settings, **shared).result
+            result: Any = verify_chunk(api, chunk, a, repeat_settings, **shared).result
         else:
             cfg = replace(
                 configs[item.method],
@@ -216,7 +220,7 @@ def run(
                 **shared,
             )
             parser = parse_one_call if item.method == "B" else None
-            result = extract(api, chunk, cfg, settings, parser).result
+            result = extract(api, chunk, cfg, repeat_settings, parser).result
         data = result.model_dump(mode="json")
         ledger.results[item] = ledger.write("result", item=item, parent=parent, result=data)
 

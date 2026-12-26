@@ -9,10 +9,13 @@ repeats: 3
 kggen_repeats: 1
 # The same effective settings for A, B and C.
 max_tokens: 4096
-temperature: 0.0
+temperature: 0.2
+# One seed per A/B/C repeat; KGGen uses the first.
+seeds: [17, 29, 43]
 max_format_repairs: 1
 transport_retries: 2
 # Resource limits (requests include every retry). Proposed values, to be agreed in #18.
 max_requests: 4000
-max_total_tokens: 3000000
+# 3,000,000 minus 157,624 known past spend; unknown past usage is not included.
+max_total_tokens: 2842376
 max_seconds: 86400

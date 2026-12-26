@@ -25,7 +25,8 @@ CONFIGS = {
 }
 PROTOCOL: dict[str, Any] = {
     "max_tokens": 100,
-    "temperature": 0.0,
+    "temperature": 0.2,
+    "seeds": [17, 29, 43],
     "max_format_repairs": 1,
     "transport_retries": 2,
     "max_requests": 100,
@@ -101,8 +102,9 @@ def test_repeats_are_separate_and_settings_are_explicit(tmp_path: Path) -> None:
     go(client, items)
     assert len(ledger.results) == 18
     assert len(fake.seen) == 18
-    assert {(c["temperature"], c["max_tokens"]) for c in fake.seen} == {(0.0, 100)}
+    assert {(c["temperature"], c["max_tokens"]) for c in fake.seen} == {(0.2, 100)}
     assert len(er.predictions(ledger, items)) == 9
+    assert [c["seed"] for c in fake.seen] == [s for s in (17, 29, 43) for _ in range(6)]
 
 
 def test_interrupted_run_resumes_only_missing_work(tmp_path: Path) -> None:
