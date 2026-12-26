@@ -2,36 +2,39 @@
 
 from typing import Any
 
+from kggen_outcome import outcome, usable
 
-def adapt(triples: list[list[str]]) -> list[dict[str, str]]:
-    """Keep direction and relation text as they are; only sort, so the output is deterministic."""
-    out = []
+from motallebzadeh_nir.extraction_types import Triple, make_triple_id
+
+
+def adapt(triples: list[list[str]], document_id: str) -> list[dict[str, Any]]:
+    """Common Triple contract with stable IDs. Direction and relation text are not changed."""
+    out: dict[str, dict[str, Any]] = {}
     for item in sorted(triples):
         if len(item) != 3:
             raise ValueError(f"not a triple: {item}")
-        out.append(dict(zip(("subject", "predicate", "object"), item, strict=True)))
-    return out
-
-
-def outcome(record: dict[str, Any]) -> str:
-    """ok, empty (a valid empty graph), truncated or failed. Only ok and empty are usable."""
-    if any(call.get("finish_reason") == "length" for call in record.get("calls") or []):
-        return "truncated"
-    if record["status"] != "ok":
-        return "failed"
-    return "ok" if record["triples"] else "empty"
+        subject, predicate, obj = item
+        triple = Triple(
+            triple_id=make_triple_id(document_id, subject, predicate, obj),
+            document_id=document_id,
+            subject=subject,
+            predicate=predicate,
+            object=obj,
+        )
+        out.setdefault(triple.triple_id, triple.model_dump(mode="json"))
+    return list(out.values())
 
 
 def graphs(record: dict[str, Any]) -> dict[str, Any]:
     """Graphs before and after clustering. An unusable sentence has no clustered graph."""
     result = outcome(record)
-    usable = result in ("ok", "empty")
+    keep = usable(result)
     return {
         "id": record["id"],
-        "status": record["status"] if usable else "failed",
+        "status": "ok" if keep else "failed",
         "outcome": result,
-        "raw": adapt(record["raw_triples"]),
-        "clustered": adapt(record["triples"]) if usable else None,
+        "raw": adapt(record["raw_triples"], record["id"]),
+        "clustered": adapt(record["triples"], record["id"]) if keep else None,
     }
 
 
