@@ -27,7 +27,8 @@ for m, res, field in [("A", a, "triples"), ("B", b, "triples"), ("C", c, "verifi
         ]
         for kind, rows in [("gt", gt), ("sys", pred)]:
             (d / f"{kind}_{n}.jsonl").write_text("".join(json.dumps(x) + "\n" for x in rows))
-    (d / "avg.jsonl").unlink(missing_ok=True)
+    for old in [d / "avg.jsonl", *d.glob("cases_*.jsonl")]:
+        old.unlink(missing_ok=True)
     cfg = {
         "onto_list": names,
         "avg_out_file": str(d / "avg.jsonl"),

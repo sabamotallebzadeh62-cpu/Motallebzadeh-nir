@@ -12,3 +12,11 @@ comparison says nothing about an effect of graph structure.
 
 A quote-presence filter on A removes only one of these three (Miller Hall), plus two triples that
 C kept.
+
+## Score change per removal (A -> C, that sentence only)
+
+| Removed triple | A P/R/F1 | C P/R/F1 | Delta P/R/F1 |
+|---|---|---|---|
+| Buick (train_199) | 0.500/0.500/0.500 | 1.000/0.500/0.667 | +0.500/+0.000/+0.167 |
+| Miller Hall (train_127) | 0.000/0.000/0.000 | 0.000/0.000/0.000 | +0.000/+0.000/+0.000 |
+| Kuban (train_181) | 0.500/0.333/0.400 | 0.500/0.333/0.400 | +0.000/+0.000/+0.000 |

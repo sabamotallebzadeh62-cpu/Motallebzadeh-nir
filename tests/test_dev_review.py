@@ -82,22 +82,25 @@ TRIPLES = [
     for i in ("1", "2")
 ]
 A_ROW = {"document_id": "d", "chunk_id": "d", "triples": TRIPLES}
+LINK = {"document_id": "d", "chunk_id": "d", "call_id": "k"}
+TEXT = "Here is a   quote."
 C_ROW = {
+    "calls": [{**LINK, "outcome": "ok", "n_triples": 2}],
     "document_id": "d",
     "chunk_id": "d",
     "a_run_id": "run",
     "status": "ok",
     "n_input": 2,
     "decisions": [
-        {"document_id": "d", "triple_id": "1", "decision": "supported"},
-        {"document_id": "d", "triple_id": "2", "decision": "uncertain"},
+        {**LINK, "triple_id": "1", "decision": "supported", "evidence": "a quote"},
+        {**LINK, "triple_id": "2", "decision": "uncertain", "evidence": None},
     ],
     "verified_triples": [TRIPLES[0]],
 }
 
 
 def test_valid_record_passes() -> None:
-    check_record(A_ROW, "run", C_ROW)
+    check_record(A_ROW, "run", C_ROW, TEXT)
 
 
 @pytest.mark.parametrize(
@@ -114,10 +117,47 @@ def test_valid_record_passes() -> None:
         lambda c: c.update(verified_triples=[]),
         lambda c: c.update(verified_triples=list(TRIPLES)),
         lambda c: c["verified_triples"][0].update(object="changed"),
+        lambda c: c["decisions"][0].update(evidence="fabricated"),
+        lambda c: c["decisions"][0].update(evidence="   "),
+        lambda c: c["decisions"][0].update(evidence=None),
+        lambda c: c["decisions"][1].update(decision="maybe"),
+        lambda c: c["decisions"][1].pop("call_id"),
+        lambda c: c["decisions"][1].update(call_id="foreign"),
+        lambda c: c["decisions"][1].update(chunk_id="other"),
+        lambda c: c["calls"][0].update(outcome="truncated"),
+        lambda c: c["calls"][0].update(document_id="other"),
+        lambda c: c["calls"][0].update(n_triples=1),
     ],
 )
 def test_invalid_records_are_rejected(broken: Any) -> None:
     record = deepcopy(C_ROW)
     broken(record)
     with pytest.raises(ValueError, match=":"):
-        check_record(A_ROW, "run", record)
+        check_record(A_ROW, "run", record, TEXT)
+
+
+check_case = runpy.run_path(str(DEV / "scorer_check.py"))["check_case"]
+GOLD = [{"sub": "a", "rel": "r", "obj": "b"}]
+PRED = [{"subject": "a", "predicate": "r", "object": "b"}]
+CASE = {
+    "id": "d",
+    "sent": TEXT,
+    "gt_triples": [["a", "r", "b"]],
+    "llm_triples": [["a", "r", "b"]],
+    "filtered_llm_triples": [["a", "r", "b"]],
+}
+
+
+def test_current_scorer_case_passes() -> None:
+    check_case(CASE, TEXT, GOLD, PRED)
+
+
+@pytest.mark.parametrize("field", ["sent", "gt_triples", "llm_triples", "filtered_llm_triples"])
+def test_stale_scorer_case_is_rejected(field: str) -> None:
+    with pytest.raises(ValueError, match="stale"):
+        check_case({**CASE, field: []}, TEXT, GOLD, PRED)
+
+
+def test_saved_result_without_current_predictions_is_rejected() -> None:
+    with pytest.raises(ValueError, match="stale"):
+        check_case(CASE, TEXT, GOLD, [])

@@ -11,7 +11,7 @@ texts = {r["id"]: r["text"] for r in jl(base + "inputs.jsonl")}
 a, c = data["A"], data["C"]
 table, before, after = [], 0, 0
 for i, c_row in c.items():
-    check_record(a[i], a[i]["run_id"], c_row)
+    check_record(a[i], a[i]["run_id"], c_row, texts[i])
     before += len(a[i]["triples"])
     after += len(c_row["verified_triples"])
     decisions = {d["triple_id"]: d for d in c_row["decisions"]}

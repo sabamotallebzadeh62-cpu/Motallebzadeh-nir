@@ -5,6 +5,8 @@ from pathlib import Path
 
 from metrics import macro, scores
 from score import A, B, base, jl, key, unique
+from score import gold as references
+from scorer_check import check_case
 from usage import attempts, known_usage
 
 
@@ -38,6 +40,8 @@ for m, res in data.items():
     mine = []
     for i, src in inputs.items():
         row, case = res[i], cases[i]
+        field = "verified_triples" if m == "C" else "triples"
+        check_case(case, src["text"], references[i], row.get(field) or [])
         gold = {key(*t) for t in case["gt_triples"]}
         pred = {key(*t) for t in case["filtered_llm_triples"]}
         hit = len(gold & pred)
