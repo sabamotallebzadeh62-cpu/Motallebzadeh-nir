@@ -1,0 +1,11 @@
+Dry schedule, synthetic IDs, zero model calls.
+revision: a56ddd5d18323e4210a0073c15f66d4333ca2e25
+uncommitted code or config: False
+protocol status: draft
+verifier prompt verifier-v2: 15965a687f74ac3f
+configs/eval-protocol.yaml: aaf6105bb366d96d
+configs/data-manifest.json: b2ea87babba38882
+configs/extraction-dev.yaml: 645de59c5c4d5716
+configs/one-call-control-dev.yaml: d8184098946c3b20
+rows: A/B/C 900, D 100
+Rows are not API calls: retries add calls, batching and empty candidates change C.
