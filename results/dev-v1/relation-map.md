@@ -1,12 +1,13 @@
-# Relation map v1.1 (#43), exploratory
+# Relation map v1.2 (#43), exploratory
 
-Map SHA-256: `555b2924d48fb12e43c01d6e554c01a06c1dc8f3498354fdb0674e7d016ca25f`
-Five matched development sentences, one per ontology. No model calls.
-D is the clustered KGGen graph; its one failed sentence counts as an empty prediction.
+Map SHA-256: `cf78c52e082ff611c9837813512177a860b392ef5bd6971fcfadcc81e3cf77a8`
+5 matched development sentences, one per ontology. No model calls.
+D outcomes: ok 4, empty 0, truncated 1, failed 0.
+All sentences stay in the denominator; truncated and failed ones count as no prediction.
 No unit or entity normalisation beyond case, spaces and underscores.
-Type check: a renamed triple needs a digit for number or date ranges, and a non-numeric
-object for entity ranges. Predictions carry no entity types, so classes are not verified.
-Five sentences only; some rules come from these KGGen outputs: D is likely optimistic.
+PID coverage is not entity-type compatibility. Only the value format is checked.
+Some aliases come from the outputs of these same sentences: D is likely optimistic.
+Per-ID replay data: `relation-map-extract.jsonl`.
 
 | Method | Names | Official P/R/F1 | Unfiltered P/R/F1 | Schema coverage | Unmatched |
 |---|---|---|---|---|---|

@@ -1,7 +1,7 @@
 {
-  "version": "v1.1",
+  "version": "v1.2",
   "vocabulary": "public ontology PIDs and relation names in the five KGGen development outputs",
-  "general_rule": "A name equal to a PID, or 'has ' plus a PID, ignoring case, spaces and underscores, maps forward to that PID.",
+  "general_rule": "A name equal to a PID, ignoring case, spaces and underscores, maps forward to that PID. Every other rename needs an explicit rule below.",
   "rules": [
     {
       "ontology": "ont_3_airport",
@@ -152,6 +152,26 @@
       "rationale": "Not clearly formerName.",
       "domain": null,
       "range": null
+    },
+    {
+      "ontology": "ont_5_athlete",
+      "source": "has club",
+      "status": "mapped",
+      "direction": "forward",
+      "pid": "club",
+      "rationale": "Schema: Athlete to Club, same direction.",
+      "domain": "Athlete",
+      "range": "Club"
+    },
+    {
+      "ontology": "ont_8_celestialbody",
+      "source": "has periapsis",
+      "status": "mapped",
+      "direction": "forward",
+      "pid": "periapsis",
+      "rationale": "Schema: CelestialBody to Periapsis, same direction.",
+      "domain": "CelestialBody",
+      "range": "Periapsis"
     }
   ]
 }

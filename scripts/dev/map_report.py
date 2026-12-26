@@ -4,8 +4,8 @@ import subprocess
 import sys
 from pathlib import Path
 
-from relation_map import map_triple
-from score import a, b, base, c, gold, jl, key, onto
+from relation_map import explain, index_exact, strict_key
+from score import A, B, base, gold, jl, onto
 
 MAP = Path("configs/relation-map-v1.json")
 rules = json.loads(MAP.read_text())["rules"]
@@ -13,10 +13,31 @@ repo = Path("data/raw/Text2KGBench").resolve()
 onto_dir = repo / "data/dbpedia_webnlg/ontologies"
 work = Path("data/dev_run/mapping").resolve()
 
-kggen = {r["id"]: r for r in jl("results/dev-v1/kggen-graphs.jsonl")}
-ids = sorted(kggen, key=lambda i: onto[i])
-assert len(ids) == len({onto[i] for i in ids}) == 5
+IDS = {
+    "ont_11_meanoftransportation_train_162",
+    "ont_3_airport_train_141",
+    "ont_4_building_train_103",
+    "ont_5_athlete_train_138",
+    "ont_8_celestialbody_train_19",
+}
+graph_rows = jl("results/dev-v1/kggen-graphs.jsonl")
+if len(graph_rows) != len(IDS):
+    raise ValueError("expected exactly five KGGen graphs")
+kggen = index_exact(graph_rows, "id", IDS)
+ids = sorted(IDS, key=lambda i: onto[i])
 text = {r["id"]: r["text"] for r in jl(base + "inputs.jsonl")}
+
+
+def logs(runs):
+    rows = [r for x in runs for r in jl(f"data/logs/{x}/extraction_raw.jsonl")]
+    return index_exact(rows, "document_id", IDS)
+
+
+a, b = logs(A), logs(B)
+c = index_exact(jl("data/dev_run/C.jsonl"), "document_id", IDS)
+outcomes = {i: kggen[i]["outcome"] for i in ids}
+if not set(outcomes.values()) <= {"ok", "empty", "truncated", "failed"}:
+    raise ValueError(f"unknown KGGen outcome: {outcomes}")
 methods = {
     "A": {i: a[i]["triples"] for i in ids},
     "B": {i: b[i]["triples"] for i in ids},
@@ -62,8 +83,8 @@ def official(label, preds):
 def strict(preds):
     scores = []
     for i in ids:
-        g = {key(t["sub"], t["rel"], t["obj"]) for t in gold[i]}
-        p = {key(t["subject"], t["predicate"], t["object"]) for t in preds[i]}
+        g = {strict_key(t["sub"], t["rel"], t["obj"]) for t in gold[i]}
+        p = {strict_key(t["subject"], t["predicate"], t["object"]) for t in preds[i]}
         hit = len(g & p)
         pr, rc = (hit / len(p), hit / len(g)) if p else (0, 0)
         scores.append((pr, rc, 2 * pr * rc / (pr + rc) if pr + rc else 0))
@@ -75,8 +96,27 @@ lines = [
     "|---|---|---|---|---|---|",
 ]
 unmatched = set()
+extract = []
 for method, raw in methods.items():
-    mapped = {i: [map_triple(t, onto[i], pids[i], rules, ranges[i]) for t in raw[i]] for i in ids}
+    mapped = {}
+    for i in ids:
+        results = [explain(t, onto[i], pids[i], rules, ranges[i]) for t in raw[i]]
+        mapped[i] = [new for new, _ in results]
+        extract.append(
+            {
+                "method": method,
+                "id": i,
+                "outcome": outcomes[i] if method == "D" else "ok",
+                "triples": [
+                    {
+                        "original": [old[k] for k in ("subject", "predicate", "object")],
+                        "mapped": [new[k] for k in ("subject", "predicate", "object")],
+                        "rule_status": status,
+                    }
+                    for old, (new, status) in zip(raw[i], results, strict=True)
+                ],
+            }
+        )
     for variant, preds in (("original", raw), ("mapped", mapped)):
         total = sum(len(preds[i]) for i in ids)
         missing = [
@@ -92,17 +132,22 @@ for method, raw in methods.items():
         cover = f"{total - len(missing)}/{total}"
         lines.append(f"| {method} | {variant} | {o} | {s} | {cover} | {len(missing)} |")
 
+Path("results/dev-v1/relation-map-extract.jsonl").write_text(
+    "".join(json.dumps(x, ensure_ascii=False) + "\n" for x in extract)
+)
 digest = hashlib.sha256(MAP.read_bytes()).hexdigest()
+counts = {k: list(outcomes.values()).count(k) for k in ("ok", "empty", "truncated", "failed")}
 report = [
-    "# Relation map v1.1 (#43), exploratory",
+    "# Relation map v1.2 (#43), exploratory",
     "",
     f"Map SHA-256: `{digest}`",
-    "Five matched development sentences, one per ontology. No model calls.",
-    "D is the clustered KGGen graph; its one failed sentence counts as an empty prediction.",
+    f"{len(ids)} matched development sentences, one per ontology. No model calls.",
+    "D outcomes: " + ", ".join(f"{k} {v}" for k, v in counts.items()) + ".",
+    "All sentences stay in the denominator; truncated and failed ones count as no prediction.",
     "No unit or entity normalisation beyond case, spaces and underscores.",
-    "Type check: a renamed triple needs a digit for number or date ranges, and a non-numeric",
-    "object for entity ranges. Predictions carry no entity types, so classes are not verified.",
-    "Five sentences only; some rules come from these KGGen outputs: D is likely optimistic.",
+    "PID coverage is not entity-type compatibility. Only the value format is checked.",
+    "Some aliases come from the outputs of these same sentences: D is likely optimistic.",
+    "Per-ID replay data: `relation-map-extract.jsonl`.",
     "",
     *lines,
     "",
