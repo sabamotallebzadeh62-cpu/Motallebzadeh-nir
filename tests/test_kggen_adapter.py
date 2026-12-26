@@ -1,28 +1,56 @@
-import runpy
+import sys
 from pathlib import Path
+from typing import Any
 
-PATH = Path(__file__).parents[1] / "scripts" / "dev" / "kggen_adapter.py"
-MODULE = runpy.run_path(str(PATH))
-graphs, stage = MODULE["graphs"], MODULE["stage"]
+import pytest
+
+from motallebzadeh_nir.extraction_types import Triple
+
+sys.path.insert(0, str(Path(__file__).parents[1] / "scripts" / "dev"))
+
+from kggen_adapter import graphs, stage  # noqa: E402
+from kggen_outcome import unknown_usage  # noqa: E402
 
 
-def test_direction_and_raw_relation_are_preserved() -> None:
-    record = {
+def record(status: str, triples: list[list[str]], finish: list[str]) -> dict[str, Any]:
+    return {
         "id": "x",
-        "status": "ok",
-        "raw_triples": [["B", "is in", "C"], ["A", "is located in", "B"]],
-        "triples": [["A", "is in", "B"]],
+        "status": status,
+        "raw_triples": [["A", "r", "B"]],
+        "triples": triples,
+        "calls": [{"finish_reason": f} for f in finish],
     }
-    result = graphs(record)
-    assert result["raw"][0] == {"subject": "A", "predicate": "is located in", "object": "B"}
-    assert result["clustered"] == [{"subject": "A", "predicate": "is in", "object": "B"}]
 
 
-def test_failed_sentence_keeps_raw_graph_only() -> None:
-    record = {"id": "x", "status": "failed", "raw_triples": [["A", "r", "B"]], "triples": []}
-    result = graphs(record)
-    assert result["clustered"] is None
-    assert len(result["raw"]) == 1
+@pytest.mark.parametrize(
+    ("status", "triples", "finish", "outcome", "kept"),
+    [
+        ("ok", [["A", "r", "B"]], ["stop"], "ok", True),
+        ("ok", [], ["stop"], "valid_empty", True),
+        ("ok", [["A", "r", "B"]], ["length", "stop"], "recovered", True),
+        ("ok", [], ["stop", "length"], "truncated", False),
+        ("failed", [], ["stop", "length"], "truncated", False),
+        ("failed", [], ["stop"], "failed", False),
+    ],
+)
+def test_outcomes(
+    status: str, triples: list[list[str]], finish: list[str], outcome: str, kept: bool
+) -> None:
+    result = graphs(record(status, triples, finish))
+    assert result["outcome"] == outcome
+    assert (result["clustered"] is not None) is kept
+    assert result["status"] == ("ok" if kept else "failed")
+
+
+def test_triples_follow_the_common_contract() -> None:
+    made = graphs(record("ok", [["B", "is in", "C"], ["A", "is located in", "B"]], ["stop"]))
+    triples = [Triple.model_validate(t) for t in made["clustered"]]
+    assert [t.predicate for t in triples] == ["is located in", "is in"]
+    assert len({t.triple_id for t in triples}) == 2
+
+
+def test_missing_output_is_unknown_even_with_known_input() -> None:
+    assert unknown_usage([{"input_tokens": 5, "output_tokens": None}]) == (0, 1)
 
 
 def test_stage_comes_from_the_objective() -> None:

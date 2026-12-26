@@ -2,25 +2,39 @@
 
 from typing import Any
 
+from kggen_outcome import outcome, usable
 
-def adapt(triples: list[list[str]]) -> list[dict[str, str]]:
-    """Keep direction and relation text as they are; only sort, so the output is deterministic."""
-    out = []
+from motallebzadeh_nir.extraction_types import Triple, make_triple_id
+
+
+def adapt(triples: list[list[str]], document_id: str) -> list[dict[str, Any]]:
+    """Common Triple contract with stable IDs. Direction and relation text are not changed."""
+    out: dict[str, dict[str, Any]] = {}
     for item in sorted(triples):
         if len(item) != 3:
             raise ValueError(f"not a triple: {item}")
-        out.append(dict(zip(("subject", "predicate", "object"), item, strict=True)))
-    return out
+        subject, predicate, obj = item
+        triple = Triple(
+            triple_id=make_triple_id(document_id, subject, predicate, obj),
+            document_id=document_id,
+            subject=subject,
+            predicate=predicate,
+            object=obj,
+        )
+        out.setdefault(triple.triple_id, triple.model_dump(mode="json"))
+    return list(out.values())
 
 
 def graphs(record: dict[str, Any]) -> dict[str, Any]:
-    """Graphs before and after clustering. A failed sentence has no clustered graph."""
-    ok = record["status"] == "ok"
+    """Graphs before and after clustering. An unusable sentence has no clustered graph."""
+    result = outcome(record)
+    keep = usable(result)
     return {
         "id": record["id"],
-        "status": record["status"],
-        "raw": adapt(record["raw_triples"]),
-        "clustered": adapt(record["triples"]) if ok else None,
+        "status": "ok" if keep else "failed",
+        "outcome": result,
+        "raw": adapt(record["raw_triples"], record["id"]),
+        "clustered": adapt(record["triples"], record["id"]) if keep else None,
     }
 
 
