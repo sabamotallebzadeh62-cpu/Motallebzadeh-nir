@@ -1,0 +1,18 @@
+# Held-out evaluation protocol for #46. DRAFT until #18 is agreed: no live entry point exists.
+status: draft
+split: eval
+manifest: configs/data-manifest.json
+a_config: configs/extraction-dev.yaml
+b_config: configs/one-call-control-dev.yaml
+methods: [A, B, C]
+repeats: 3
+kggen_repeats: 1
+# The same effective settings for A, B and C.
+max_tokens: 4096
+temperature: 0.0
+max_format_repairs: 1
+transport_retries: 2
+# Resource limits (requests include every retry). Proposed values, to be agreed in #18.
+max_requests: 4000
+max_total_tokens: 3000000
+max_seconds: 86400

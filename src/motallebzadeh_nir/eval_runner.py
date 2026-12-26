@@ -1,0 +1,273 @@
+"""Resume-safe scheduling and accounting for the held-out evaluation (#46).
+
+There is no live entry point: the client is injected, and the command line only writes a
+dry schedule. Every result is keyed by protocol hash, split, method, repeat and sentence ID.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import subprocess
+import time
+from collections.abc import Callable, Iterable
+from dataclasses import replace
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any, NamedTuple, cast
+
+import yaml
+from openai import OpenAI
+
+from motallebzadeh_nir.config import Settings
+from motallebzadeh_nir.extraction import ExtractionConfig, extract
+from motallebzadeh_nir.extraction_types import Chunk, ExtractionResult
+from motallebzadeh_nir.one_call import parse_one_call
+from motallebzadeh_nir.verification import PROMPT_VERSION, SYSTEM_PROMPT, verify_chunk
+
+
+class Item(NamedTuple):
+    split: str
+    method: str
+    repeat: int
+    sentence_id: str
+
+
+class LimitError(RuntimeError):
+    """A request, token or time limit was reached; nothing more is sent."""
+
+
+def schedule(split: str, ids: list[str], repeats: int, kggen_repeats: int) -> list[Item]:
+    """A, B, C for every sentence and repeat (A before its C), then KGGen (D)."""
+    if len(ids) != len(set(ids)):
+        raise ValueError("duplicate sentence IDs")
+    items = [Item(split, m, r, i) for r in range(1, repeats + 1) for i in ids for m in "ABC"]
+    return items + [Item(split, "D", r, i) for r in range(1, kggen_repeats + 1) for i in ids]
+
+
+def fingerprint(protocol: dict[str, Any], inputs: list[dict[str, str]], extra: list[str]) -> str:
+    blob = json.dumps([protocol, inputs, extra], sort_keys=True, ensure_ascii=False)
+    return hashlib.sha256(blob.encode()).hexdigest()[:16]
+
+
+def protocol_hash(
+    protocol: dict[str, Any],
+    texts: dict[str, dict[str, str]],
+    predicates: dict[str, list[str]],
+    configs: dict[str, ExtractionConfig],
+    settings: Settings,
+) -> str:
+    """Everything that can change an answer: settings, model, seed, prompts and inputs.
+
+    Resource limits are left out, so a run stopped by a limit can be resumed with a higher one.
+    """
+    protocol = {k: v for k, v in protocol.items() if not k.startswith("max_")} | {
+        k: protocol[k] for k in ("max_tokens", "max_format_repairs")
+    }
+    extra = [
+        settings.extractor_model,
+        str(settings.seed),
+        SYSTEM_PROMPT,
+        PROMPT_VERSION,
+        configs["A"].system_prompt(),
+        configs["B"].system_prompt(),
+        json.dumps(predicates, sort_keys=True),
+    ]
+    return fingerprint(protocol, [texts[i] for i in sorted(texts)], extra)
+
+
+def check_inputs(rows: list[dict[str, str]], expected: set[str]) -> None:
+    """Only id, text and ontology may reach a method, so gold cannot reach a prompt."""
+    for row in rows:
+        if set(row) != {"id", "text", "ontology"}:
+            raise ValueError(f"unexpected fields in input: {sorted(row)}")
+    ids = [row["id"] for row in rows]
+    if len(ids) != len(set(ids)) or set(ids) != expected:
+        raise ValueError("inputs have duplicate, missing or extra IDs")
+
+
+def digest(data: Any) -> str:
+    return hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()[:16]
+
+
+class Ledger:
+    """Append-only JSONL: one 'sent' and 'reply' line per request, one 'result' per item."""
+
+    def __init__(self, path: Path, protocol_hash: str, items: list[Item]) -> None:
+        self.path, self.hash = path, protocol_hash
+        self.results: dict[Item, dict[str, Any]] = {}
+        self.sent: dict[int, dict[str, Any]] = {}
+        self.replies: dict[int, dict[str, Any]] = {}
+        planned = set(items)
+        for line in path.read_text().splitlines() if path.exists() else []:
+            row = json.loads(line)  # a damaged line stops the run for a manual check
+            if row["protocol"] != self.hash:
+                raise ValueError("ledger belongs to another protocol")
+            if row["type"] == "sent":
+                self.sent[row["request"]] = row
+            elif row["type"] == "reply":
+                self.replies[row["request"]] = row
+            else:
+                item = Item(*row["item"])
+                if item not in planned or item in self.results:
+                    raise ValueError(f"duplicate or unplanned result: {tuple(item)}")
+                self.results[item] = row
+        for item, row in self.results.items():
+            if item.method == "C" and row["parent"] != self.parent_of(item):
+                raise ValueError(f"C result has another A parent: {tuple(item)}")
+
+    def parent_of(self, item: Item) -> str:
+        return digest(self.results[item._replace(method="A")]["result"])
+
+    def write(self, kind: str, **fields: Any) -> dict[str, Any]:
+        row = {"type": kind, "protocol": self.hash, **fields}
+        with self.path.open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps(row, ensure_ascii=False) + "\n")
+            fh.flush()
+            os.fsync(fh.fileno())
+        return row
+
+    def totals(self) -> dict[str, int]:
+        """A request without a reported count stays unknown; it is never counted as zero."""
+        usage = [self.replies.get(n, {}) for n in self.sent]
+        return {
+            "requests": len(self.sent),
+            "input_tokens": sum(u.get("input_tokens") or 0 for u in usage),
+            "output_tokens": sum(u.get("output_tokens") or 0 for u in usage),
+            "unknown_usage": sum(
+                u.get("input_tokens") is None or u.get("output_tokens") is None for u in usage
+            ),
+        }
+
+
+class CountingClient:
+    """Wraps the client so that every request is limited and logged, retries included."""
+
+    def __init__(
+        self,
+        client: Any,
+        ledger: Ledger,
+        protocol: dict[str, Any],
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self.client, self.ledger, self.protocol, self.clock = client, ledger, protocol, clock
+        self.started = clock()
+        self.item: Item | None = None
+        self.chat = SimpleNamespace(completions=SimpleNamespace(create=self.create))
+
+    def create(self, **kwargs: Any) -> Any:
+        used = self.ledger.totals()
+        if used["requests"] >= self.protocol["max_requests"]:
+            raise LimitError("request limit")
+        if used["input_tokens"] + used["output_tokens"] >= self.protocol["max_total_tokens"]:
+            raise LimitError("token limit (known tokens)")
+        if self.clock() - self.started >= self.protocol["max_seconds"]:
+            raise LimitError("time limit")
+        number = len(self.ledger.sent) + 1
+        settings = {k: v for k, v in kwargs.items() if k != "messages"}
+        row = self.ledger.write("sent", request=number, item=self.item, settings=settings)
+        self.ledger.sent[number] = row
+        response = self.client.chat.completions.create(**kwargs)
+        usage = response.usage
+        reply = self.ledger.write(
+            "reply",
+            request=number,
+            input_tokens=usage.prompt_tokens if usage else None,
+            output_tokens=usage.completion_tokens if usage else None,
+            finish_reason=response.choices[0].finish_reason if response.choices else None,
+        )
+        self.ledger.replies[number] = reply
+        return response
+
+
+def run(
+    items: list[Item],
+    texts: dict[str, dict[str, str]],
+    predicates: dict[str, list[str]],
+    client: CountingClient,
+    configs: dict[str, ExtractionConfig],
+    settings: Settings,
+) -> None:
+    """Run the missing A, B and C items. D (KGGen) is scheduled but not run here."""
+    protocol, ledger = client.protocol, client.ledger
+    check_inputs(list(texts.values()), {i.sentence_id for i in items})
+    if ledger.hash != protocol_hash(protocol, texts, predicates, configs, settings):
+        raise ValueError("ledger fingerprint does not match these settings and inputs")
+    settings = settings.model_copy(update={"llm_max_retries": protocol["transport_retries"]})
+    shared = {k: protocol[k] for k in ("max_tokens", "temperature", "max_format_repairs")}
+    for item in items:
+        if item in ledger.results or item.method == "D":
+            continue
+        client.item = item
+        row = texts[item.sentence_id]
+        chunk = Chunk(document_id=row["id"], chunk_id=row["id"], text=row["text"])
+        api = cast(OpenAI, client)
+        parent = None
+        if item.method == "C":
+            a = ExtractionResult.model_validate(ledger.results[item._replace(method="A")]["result"])
+            parent = ledger.parent_of(item)
+            result: Any = verify_chunk(api, chunk, a, settings, **shared).result
+        else:
+            cfg = replace(
+                configs[item.method],
+                allowed_predicates=tuple(predicates[row["ontology"]]),
+                **shared,
+            )
+            parser = parse_one_call if item.method == "B" else None
+            result = extract(api, chunk, cfg, settings, parser).result
+        data = result.model_dump(mode="json")
+        ledger.results[item] = ledger.write("result", item=item, parent=parent, result=data)
+
+
+def predictions(ledger: Ledger, items: Iterable[Item]) -> dict[tuple[str, int], list[Any]]:
+    """Scorer input per (method, repeat). Incomplete coverage is rejected, not averaged."""
+    out: dict[tuple[str, int], list[Any]] = {}
+    for item in items:
+        if item.method == "D":
+            continue
+        if item not in ledger.results:
+            raise ValueError(f"incomplete coverage: {tuple(item)}")
+        result = ledger.results[item]["result"]
+        field = "verified_triples" if item.method == "C" else "triples"
+        triples = [[t["subject"], t["predicate"], t["object"]] for t in result[field]]
+        out.setdefault((item.method, item.repeat), []).append(
+            {"id": item.sentence_id, "status": result["status"], "triples": triples}
+        )
+    return out
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Write the dry schedule. Makes no model call.")
+    parser.add_argument("--protocol", type=Path, default=Path("configs/eval-protocol.yaml"))
+    parser.add_argument("--out", type=Path, default=Path("results/eval-dry"))
+    args = parser.parse_args()
+    protocol = yaml.safe_load(args.protocol.read_text())
+    ids = [f"synthetic_{n:03d}" for n in range(100)]
+    items = schedule(protocol["split"], ids, protocol["repeats"], protocol["kggen_repeats"])
+    args.out.mkdir(parents=True, exist_ok=True)
+    rows = ["split,method,repeat,sentence_id", *(",".join(map(str, i)) for i in items)]
+    (args.out / "schedule.csv").write_text("\n".join(rows) + "\n")
+
+    def git(*cmd: str) -> str:
+        return subprocess.check_output(["git", *cmd], text=True).strip()
+
+    files = [args.protocol, *(Path(protocol[k]) for k in ("manifest", "a_config", "b_config"))]
+    n_kggen = sum(i.method == "D" for i in items)
+    log = [
+        "Dry schedule, synthetic IDs, zero model calls.",
+        f"revision: {git('rev-parse', 'HEAD')}",
+        f"uncommitted code or config: {bool(git('status', '--porcelain', 'src', 'configs'))}",
+        f"protocol status: {protocol['status']}",
+        f"verifier prompt {PROMPT_VERSION}: {digest(SYSTEM_PROMPT)}",
+        *(f"{p}: {hashlib.sha256(p.read_bytes()).hexdigest()[:16]}" for p in files),
+        f"rows: A/B/C {len(items) - n_kggen}, D {n_kggen}",
+        "Rows are not API calls: retries add calls, batching and empty candidates change C.",
+    ]
+    (args.out / "log.txt").write_text("\n".join(log) + "\n")
+    print("\n".join(log))
+
+
+if __name__ == "__main__":
+    main()
