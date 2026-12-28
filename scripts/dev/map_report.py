@@ -4,6 +4,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+from kggen_outcome import extraction_predictions, outcome_counts, predictions
 from relation_map import explain, index_exact, strict_key
 from score import A, B, base, gold, jl, onto
 
@@ -36,14 +37,14 @@ def logs(runs):
 a, b = logs(A), logs(B)
 c = index_exact(jl("data/dev_run/C.jsonl"), "document_id", IDS)
 outcomes = {i: kggen[i]["outcome"] for i in ids}
-if not set(outcomes.values()) <= {"ok", "empty", "truncated", "failed"}:
-    raise ValueError(f"unknown KGGen outcome: {outcomes}")
+sources = {"A": (a, "triples"), "B": (b, "triples"), "C": (c, "verified_triples")}
 methods = {
-    "A": {i: a[i]["triples"] for i in ids},
-    "B": {i: b[i]["triples"] for i in ids},
-    "C": {i: c[i]["verified_triples"] for i in ids},
-    "D": {i: kggen[i]["clustered"] or [] for i in ids},
+    m: {i: extraction_predictions(rows[i], field) for i in ids}
+    for m, (rows, field) in sources.items()
 }
+methods["D"] = {i: predictions(kggen[i]) for i in ids}
+statuses = {m: {i: rows[i]["status"] for i in ids} for m, (rows, _) in sources.items()}
+statuses["D"] = outcomes
 pids, ranges = {}, {}
 for i in ids:
     name = onto[i].removeprefix("ont_")
@@ -106,7 +107,7 @@ for method, raw in methods.items():
             {
                 "method": method,
                 "id": i,
-                "outcome": outcomes[i] if method == "D" else "ok",
+                "outcome": statuses[method][i],
                 "triples": [
                     {
                         "original": [old[k] for k in ("subject", "predicate", "object")],
@@ -136,7 +137,7 @@ Path("results/dev-v1/relation-map-extract.jsonl").write_text(
     "".join(json.dumps(x, ensure_ascii=False) + "\n" for x in extract)
 )
 digest = hashlib.sha256(MAP.read_bytes()).hexdigest()
-counts = {k: list(outcomes.values()).count(k) for k in ("ok", "empty", "truncated", "failed")}
+counts = outcome_counts(list(outcomes.values()))
 report = [
     "# Relation map v1.2 (#43), exploratory",
     "",

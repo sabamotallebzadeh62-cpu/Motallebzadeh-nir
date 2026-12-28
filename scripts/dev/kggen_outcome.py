@@ -2,6 +2,9 @@
 
 from typing import Any
 
+OUTCOMES = ("ok", "valid_empty", "recovered", "truncated", "failed")
+USABLE = ("ok", "valid_empty", "recovered")
+
 
 def outcome(record: dict[str, Any]) -> str:
     """ok, valid_empty, recovered, truncated or failed.
@@ -22,7 +25,36 @@ def outcome(record: dict[str, Any]) -> str:
 
 
 def usable(result: str) -> bool:
-    return result in ("ok", "valid_empty", "recovered")
+    return result in USABLE
+
+
+def predictions(row: dict[str, Any]) -> list[dict[str, Any]]:
+    """Scored triples of one saved graph row. An inconsistent row is rejected."""
+    result, graph = row.get("outcome"), row.get("clustered")
+    if result not in OUTCOMES:
+        raise ValueError(f"unknown KGGen outcome: {row.get('id')} {result}")
+    keep = usable(result)
+    consistent = row.get("status") == ("ok" if keep else "failed")
+    consistent &= isinstance(graph, list) if keep else graph is None
+    if result == "ok":
+        consistent &= bool(graph)
+    if result == "valid_empty":
+        consistent &= graph == []
+    if not consistent:
+        raise ValueError(f"inconsistent KGGen record: {row.get('id')} {result}")
+    return graph if isinstance(graph, list) else []
+
+
+def outcome_counts(results: list[str]) -> dict[str, int]:
+    return {name: results.count(name) for name in OUTCOMES}
+
+
+def extraction_predictions(row: dict[str, Any], field: str) -> list[dict[str, Any]]:
+    """Scored triples of an A, B or C row. A failed row must not carry predictions."""
+    status, triples = row.get("status"), row.get(field)
+    if status not in ("ok", "failed") or (status == "failed" and triples):
+        raise ValueError(f"inconsistent record: {row.get('document_id')} {status}")
+    return triples or []
 
 
 def unknown_usage(calls: list[dict[str, Any]]) -> tuple[int, int]:

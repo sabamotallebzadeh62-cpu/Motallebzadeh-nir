@@ -2,7 +2,7 @@
 
 Map SHA-256: `cf78c52e082ff611c9837813512177a860b392ef5bd6971fcfadcc81e3cf77a8`
 5 matched development sentences, one per ontology. No model calls.
-D outcomes: ok 4, empty 0, truncated 1, failed 0.
+D outcomes: ok 4, valid_empty 0, recovered 0, truncated 1, failed 0.
 All sentences stay in the denominator; truncated and failed ones count as no prediction.
 No unit or entity normalisation beyond case, spaces and underscores.
 PID coverage is not entity-type compatibility. Only the value format is checked.

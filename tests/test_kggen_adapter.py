@@ -9,7 +9,13 @@ from motallebzadeh_nir.extraction_types import Triple
 sys.path.insert(0, str(Path(__file__).parents[1] / "scripts" / "dev"))
 
 from kggen_adapter import graphs, stage  # noqa: E402
-from kggen_outcome import unknown_usage  # noqa: E402
+from kggen_outcome import (  # noqa: E402
+    OUTCOMES,
+    extraction_predictions,
+    outcome_counts,
+    predictions,
+    unknown_usage,
+)
 
 
 def record(status: str, triples: list[list[str]], finish: list[str]) -> dict[str, Any]:
@@ -56,3 +62,38 @@ def test_missing_output_is_unknown_even_with_known_input() -> None:
 def test_stage_comes_from_the_objective() -> None:
     call = {"messages": [{"content": "x, your objective is: \n   Find one cluster.\n  More"}]}
     assert stage(call) == "Find one cluster."
+
+
+def test_adapter_output_reaches_the_report_for_all_outcomes() -> None:
+    triple = [["A", "r", "B"]]
+    made = [
+        graphs(record("ok", triple, ["stop"])),
+        graphs(record("ok", [], ["stop"])),
+        graphs(record("ok", [["A", "r", "B"], ["C", "r", "D"]], ["length", "stop"])),
+        graphs(record("failed", [], ["length"])),
+        graphs(record("failed", [], ["stop"])),
+    ]
+    assert [len(predictions(row)) for row in made] == [1, 0, 2, 0, 0]
+    assert outcome_counts([row["outcome"] for row in made]) == dict.fromkeys(OUTCOMES, 1)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"outcome": "empty"},
+        {"status": "failed"},
+        {"clustered": None},
+        {"clustered": []},
+        {"outcome": "truncated", "status": "failed"},
+    ],
+)
+def test_inconsistent_graph_rows_are_rejected(change: dict[str, Any]) -> None:
+    row = graphs(record("ok", [["A", "r", "B"]], ["stop"])) | change
+    with pytest.raises(ValueError):
+        predictions(row)
+
+
+def test_failed_extraction_row_cannot_carry_predictions() -> None:
+    assert extraction_predictions({"status": "failed", "triples": []}, "triples") == []
+    with pytest.raises(ValueError):
+        extraction_predictions({"status": "failed", "triples": [{}]}, "triples")
