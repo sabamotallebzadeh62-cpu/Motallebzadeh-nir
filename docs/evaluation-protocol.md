@@ -72,7 +72,13 @@ interval does not show that the methods are equivalent.
 Total tokens are actual input plus output of every attempt, including repairs and retries. C is
 charged A plus verification; project spend counts the shared A once. The incremental tokens of C
 over B are reported next to the F1 result. Unknown usage blocks a cost verdict.
-The margin and cost interval proposed in #49 still have to be reconciled with this rule.
+
+### Secondary reading from #49
+#49 states the contrast as B - C with a 2-point margin and rho = mean tokens B / mean tokens C.
+B - C is the negative of C - B, so "B is not worse by 2 points or more" (lower bound of B - C
+above -2) is the same as "below target" above. B meets both #49 criteria only if, in addition, the
+upper bound of rho is below 1 with reconciled costs. rho uses the same bootstrap draws.
+Open: #49 names seed 2027, the #18 review seed 42. This draft uses 42 until confirmed.
 
 ## Budget (tokens)
 | Part | Known or forecast |
