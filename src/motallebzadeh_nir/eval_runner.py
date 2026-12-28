@@ -12,7 +12,7 @@ import json
 import os
 import subprocess
 import time
-from collections.abc import Callable, Iterable
+from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
@@ -63,9 +63,9 @@ def protocol_hash(
 
     Resource limits are left out, so a run stopped by a limit can be resumed with a higher one.
     """
-    protocol = {k: v for k, v in protocol.items() if not k.startswith(("max_", "past_"))} | {
-        k: protocol[k] for k in ("max_tokens", "max_format_repairs")
-    }
+    protocol = {
+        k: v for k, v in protocol.items() if not k.startswith(("max_", "past_", "quota_"))
+    } | {k: protocol[k] for k in ("max_tokens", "max_format_repairs")}
     extra = [
         settings.extractor_model,
         str(settings.seed),
@@ -99,13 +99,21 @@ class Ledger:
         self.path, self.hash = path, protocol_hash
         self.results: dict[Item, dict[str, Any]] = {}
         self.sent: dict[int, dict[str, Any]] = {}
+        self.started_at: float | None = None
+        self.reconciled: dict[Item, int] = {}  # requests an operator has accounted for
         self.replies: dict[int, dict[str, Any]] = {}
         planned = set(items)
         for line in path.read_text().splitlines() if path.exists() else []:
             row = json.loads(line)  # a damaged line stops the run for a manual check
             if row["protocol"] != self.hash:
                 raise ValueError("ledger belongs to another protocol")
-            if row["type"] == "sent":
+            if row["type"] == "start":
+                if self.started_at is not None:
+                    raise ValueError("ledger has two start times")
+                self.started_at = row["at"]
+            elif row["type"] == "reconcile":
+                self.reconciled[Item(*row["item"])] = row["requests"]
+            elif row["type"] == "sent":
                 if row["request"] in self.sent:
                     raise ValueError(f"duplicate request: {row['request']}")
                 self.sent[row["request"]] = row
@@ -121,6 +129,21 @@ class Ledger:
         for item, row in self.results.items():
             if item.method == "C" and row["parent"] != self.parent_of(item):
                 raise ValueError(f"C result has another A parent: {tuple(item)}")
+
+    def open_requests(self, item: Item) -> int:
+        """Requests of an unfinished item that nobody has accounted for."""
+        if item in self.results:
+            return 0
+        sent = sum(tuple(row["item"]) == item for row in self.sent.values())
+        return sent - self.reconciled.get(item, 0)
+
+    def reconcile(self, item: Item, note: str) -> None:
+        """Operator decision to run an interrupted row again. Its old requests stay charged."""
+        if not note.strip() or not self.open_requests(item):
+            raise ValueError("needs a note and an interrupted row")
+        count = sum(tuple(row["item"]) == item for row in self.sent.values())
+        self.write("reconcile", item=item, requests=count, note=note)
+        self.reconciled[item] = count
 
     def parent_of(self, item: Item) -> str:
         return digest(self.results[item._replace(method="A")]["result"])
@@ -174,10 +197,11 @@ class CountingClient:
         client: Any,
         ledger: Ledger,
         protocol: dict[str, Any],
-        clock: Callable[[], float] = time.monotonic,
+        clock: Callable[[], float] = time.time,
     ) -> None:
+        if getattr(client, "max_retries", 0) != 0:
+            raise LimitError("the client retries by itself: set max_retries=0")
         self.client, self.ledger, self.protocol, self.clock = client, ledger, protocol, clock
-        self.started = clock()
         self.item: Item | None = None
         self.chat = SimpleNamespace(completions=SimpleNamespace(create=self.create))
 
@@ -186,15 +210,27 @@ class CountingClient:
         if used["requests"] >= self.protocol["max_requests"]:
             raise LimitError("request limit")
         need = worst_case(kwargs)
-        held = self.protocol["past_tokens"] + self.ledger.charged()
-        if held + need > self.protocol["max_total_tokens"]:
+        past, quota = self.protocol["past_bound"], self.protocol["quota_remaining"]
+        if past is None or past < self.protocol["past_tokens"]:
+            raise LimitError("past usage is not reconciled or bounded")
+        if quota is None:
+            raise LimitError("remaining quota is unknown")
+        if past + self.ledger.charged() + need > self.protocol["max_total_tokens"]:
             raise LimitError("project token cap")
+        if self.ledger.charged() + need > quota:
+            raise LimitError("gateway quota")
         assert self.item is not None
         stage = self.item.method
         if self.ledger.charged(stage) + need > self.protocol["max_stage_tokens"][stage]:
             raise LimitError(f"stage token limit: {stage}")
-        if self.clock() - self.started >= self.protocol["max_seconds"]:
+        # Wall time since the first request: a restart or a pause does not reset it.
+        now = self.clock()
+        started = now if self.ledger.started_at is None else self.ledger.started_at
+        if now - started >= self.protocol["max_seconds"]:
             raise LimitError("time limit")
+        if self.ledger.started_at is None:
+            self.ledger.write("start", at=now)
+            self.ledger.started_at = now
         number = len(self.ledger.sent) + 1
         settings = {k: v for k, v in kwargs.items() if k != "messages"}
         row = self.ledger.write(
@@ -211,7 +247,7 @@ class CountingClient:
             finish_reason=response.choices[0].finish_reason if response.choices else None,
         )
         self.ledger.replies[number] = reply
-        if usage and usage.prompt_tokens + usage.completion_tokens > need:
+        if usage and (usage.prompt_tokens or 0) + (usage.completion_tokens or 0) > need:
             raise LimitError("reported usage is above the reservation")
         return response
 
@@ -231,12 +267,16 @@ def run(
         raise ValueError("ledger fingerprint does not match these settings and inputs")
     settings = settings.model_copy(update={"llm_max_retries": protocol["transport_retries"]})
     shared = {k: protocol[k] for k in ("max_tokens", "temperature", "max_format_repairs")}
+    if any(key != row["id"] for key, row in texts.items()):
+        raise ValueError("an input is stored under another ID")
     seeds = protocol["seeds"]
     if len(set(seeds)) != len(seeds) or max(i.repeat for i in items) > len(seeds):
         raise ValueError("need one distinct seed for every repeat")
     for item in items:
         if item in ledger.results or item.method == "D":
             continue
+        if ledger.open_requests(item):
+            raise LimitError(f"interrupted row, reconcile before resuming: {tuple(item)}")
         client.item = item
         row = texts[item.sentence_id]
         chunk = Chunk(document_id=row["id"], chunk_id=row["id"], text=row["text"])
@@ -259,12 +299,20 @@ def run(
         ledger.results[item] = ledger.write("result", item=item, parent=parent, result=data)
 
 
-def predictions(ledger: Ledger, items: Iterable[Item]) -> dict[tuple[str, int], list[Any]]:
-    """Scorer input per (method, repeat). Incomplete coverage is rejected, not averaged."""
+def predictions(
+    ledger: Ledger, split: str, ids: list[str], repeats: int
+) -> dict[tuple[str, int], list[Any]]:
+    """Scorer input per (method, repeat) for A, B and C.
+
+    The expected grid comes from the frozen split, IDs and repeats, not from the run.
+    Missing, extra and duplicate keys are rejected.
+    """
+    expected = schedule(split, ids, repeats, 0)
+    extra = {item for item in ledger.results if item.method != "D"} - set(expected)
+    if extra:
+        raise ValueError(f"results outside the grid: {len(extra)}")
     out: dict[tuple[str, int], list[Any]] = {}
-    for item in items:
-        if item.method == "D":
-            continue
+    for item in expected:
         if item not in ledger.results:
             raise ValueError(f"incomplete coverage: {tuple(item)}")
         result = ledger.results[item]["result"]

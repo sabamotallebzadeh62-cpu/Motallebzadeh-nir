@@ -11,10 +11,12 @@ PAST = {
     "C verification": (30, 10_504, 20_643, 30, 300, "dev-v1 table 800b05c; A not included"),
     "D KGGen": (83, 33_437, 24_922, 5, 100, "kggen-audit d462966"),
 }
+# Reported total only (docs/extraction-interface.md at 51a692b); kept out of the forecast.
+PROBES = 371
 UNKNOWN = [
     "failed B attempt (connection error)",
     "first one-sentence smoke test",
-    "gateway totals and any other probes",
+    "gateway totals and unmatched probes (overlap with #17 and #37 unchecked)",
 ]
 FIELDS = ["category", "stage", "calls", "input_tokens", "output_tokens", "total_tokens", "source"]
 
@@ -37,6 +39,7 @@ def rows() -> list[dict[str, object]]:
 
     for stage, (calls, tin, tout, _, _, source) in PAST.items():
         add("known_past", stage, calls, tin, tout, tin + tout, source)
+    add("known_past", "November probes", "", "", "", PROBES, "extraction-interface.md 51a692b")
     for name in UNKNOWN:
         add("unknown_past", name, "", "", "", "", "not counted as zero")
     forecast = 0
@@ -46,7 +49,7 @@ def rows() -> list[dict[str, object]]:
         forecast += total
         add("forecast", stage, *scale, total, f"mean of {n} sentences x {planned}")
     reserve = round(forecast * 0.2)
-    past = sum(tin + tout for _, tin, tout, *_ in PAST.values())
+    past = PROBES + sum(tin + tout for _, tin, tout, *_ in PAST.values())
     add("reserve", "20% of forecast", "", "", "", reserve, "")
     add(
         "headroom",

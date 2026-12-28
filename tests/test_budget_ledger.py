@@ -9,8 +9,8 @@ def total(category: str) -> int:
 
 
 def test_parts_are_separate_and_add_up_to_the_cap() -> None:
-    assert total("known_past") == 157_624
+    assert total("known_past") == 157_995
     assert total("forecast") == 2_159_830
     assert total("forecast") + total("reserve") == 2_591_796
-    assert total("headroom") == 250_580
+    assert total("headroom") == 250_209
     assert all(r["total_tokens"] == "" for r in ROWS if r["category"] == "unknown_past")

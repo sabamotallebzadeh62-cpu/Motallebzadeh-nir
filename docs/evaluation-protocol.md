@@ -51,24 +51,26 @@ B versus C compares complete workflows, not graph structure alone.
 |---|---|
 | Past: A, B and C development, A counted once | 99,265 |
 | Past: KGGen, five sentences | 58,359 |
+| Past: November probes | 371 |
 | Forecast A / B / verification (300 each) | 245,090 / 436,090 / 311,470 |
 | Forecast D (100) | 1,167,180 |
 | Forecast total | 2,159,830 |
 | With 20% reserve | 2,591,796 |
-| Headroom under 3,000,000 | 250,580 |
+| Headroom under 3,000,000 | 250,209 |
 
 Unknown and not included: one failed B attempt, the first smoke test, gateway totals.
 Details: `results/budget-ledger.csv`.
 **Risk:** if every KGGen sentence cost as much as the largest of the five (15,550), evaluation
-plus 20% reserve plus past spend would be about 3,214,804 tokens, above the cap by about 214,804.
-The D forecast rests on five sentences. The supervisor has since asked to count tokens rather
-than limit them; whether the 3,000,000 cap still applies must be confirmed.
+plus 20% reserve plus past spend would be about 3,215,175 tokens, above the cap by about 215,175.
+The D forecast rests on five sentences. The 3,000,000 cap stays in force (#18, 28 December).
 
 Limits (proposed): 4,000 requests and 24 hours per run for A-C, in `configs/eval-protocol.yaml`.
 Before each A-C request the runner reserves a worst case (input bytes, chat overhead and the
 full output limit) and refuses it if the project cap or a stage ceiling could be passed. A request
-with unknown usage keeps its reservation. KGGen is not under this guard yet, including DSPy
-fallbacks, and the gateway quota is not checked.
+with unknown usage keeps its reservation. Nothing is sent while past use or the remaining quota
+is unknown, or through a client that retries by itself. An interrupted row stops the run until
+an operator reconciles it; the time limit counts from the first request. KGGen is not under this
+guard yet, including DSPy fallbacks.
 
 ## Stop rule
 Stop before the next request when a limit is reached, when settings or the fingerprint differ,

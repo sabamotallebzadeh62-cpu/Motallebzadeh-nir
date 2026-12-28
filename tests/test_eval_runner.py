@@ -32,6 +32,8 @@ PROTOCOL: dict[str, Any] = {
     "max_requests": 100,
     "max_total_tokens": 100_000,
     "past_tokens": 0,
+    "past_bound": 0,
+    "quota_remaining": 100_000,
     "max_stage_tokens": {"A": 100_000, "B": 100_000, "C": 100_000},
     "max_seconds": 60,
 }
@@ -105,7 +107,7 @@ def test_repeats_are_separate_and_settings_are_explicit(tmp_path: Path) -> None:
     assert len(ledger.results) == 18
     assert len(fake.seen) == 18
     assert {(c["temperature"], c["max_tokens"]) for c in fake.seen} == {(0.2, 100)}
-    assert len(er.predictions(ledger, items)) == 9
+    assert len(er.predictions(ledger, "eval", IDS, 3)) == 9
     assert [c["seed"] for c in fake.seen] == [s for s in (17, 29, 43) for _ in range(6)]
 
 
@@ -115,7 +117,7 @@ def test_interrupted_run_resumes_only_missing_work(tmp_path: Path) -> None:
     with pytest.raises(er.LimitError):
         go(client, items)
     with pytest.raises(ValueError, match="incomplete"):
-        er.predictions(ledger, items)
+        er.predictions(ledger, "eval", IDS, 2)
     fake = Fake()
     ledger, client = start(tmp_path / "l", fake, items)
     go(client, items)
@@ -131,7 +133,12 @@ def test_crash_during_a_request_leaves_unknown_usage(tmp_path: Path) -> None:
     _, client = start(tmp_path / "l", Fake(crash), items)
     with pytest.raises(KeyboardInterrupt):
         go(client, items)
-    ledger, client = start(tmp_path / "l", Fake(), items)
+    fake = Fake()
+    ledger, client = start(tmp_path / "l", fake, items)
+    with pytest.raises(er.LimitError, match="interrupted"):
+        go(client, items)
+    assert fake.seen == []
+    ledger.reconcile(items[0], "checked by the operator")
     go(client, items)
     assert ledger.totals()["requests"] == 4
     assert ledger.totals()["unknown_usage"] == 1
@@ -219,7 +226,10 @@ def test_fingerprint_changes_with_settings_and_inputs() -> None:
 def test_next_call_is_refused_before_it_can_pass_the_cap(tmp_path: Path) -> None:
     items = er.schedule("eval", ["s1"], 1, 0)
     for limits in (
-        {"past_tokens": 99_999},
+        {"past_bound": 99_999},
+        {"past_bound": None},
+        {"quota_remaining": None},
+        {"quota_remaining": 150},
         {"max_total_tokens": 150},
         {"max_stage_tokens": {"A": 150, "B": 100_000, "C": 100_000}},
     ):
@@ -259,3 +269,103 @@ def test_resume_does_not_charge_finished_rows_again(tmp_path: Path) -> None:
     ledger, client = start(tmp_path / "l", fake, items)
     go(client, items)
     assert (fake.seen, ledger.charged()) == ([], spent)
+
+
+def test_stop_between_verifier_batches_is_not_sent_again(tmp_path: Path) -> None:
+    many = [GOOD | {"object": f"France {n}"} for n in range(11)]
+
+    def answer(kwargs: dict[str, Any]) -> Any:
+        if kwargs["messages"][1]["content"].startswith("Source text:"):
+            return normal(kwargs)
+        return reply(json.dumps({"triples": many}))
+
+    items = er.schedule("eval", ["s1"], 1, 0)
+    big = {"max_total_tokens": 10**6, "max_stage_tokens": {m: 10**6 for m in "ABC"}}
+    fake = Fake(answer)
+    _, client = start(tmp_path / "l", fake, items, max_requests=3, **big)
+    with pytest.raises(er.LimitError, match="request limit"):
+        go(client, items)
+    fake = Fake(answer)
+    _, client = start(tmp_path / "l", fake, items, **big)
+    with pytest.raises(er.LimitError, match="interrupted"):
+        go(client, items)
+    assert fake.seen == []
+
+
+def test_crash_after_the_reply_is_not_sent_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    items = er.schedule("eval", ["s1"], 1, 0)
+    ledger, client = start(tmp_path / "l", Fake(), items)
+    write = ledger.write
+
+    def crash(kind: str, **fields: Any) -> dict[str, Any]:
+        if kind == "result":
+            raise KeyboardInterrupt
+        return write(kind, **fields)
+
+    monkeypatch.setattr(ledger, "write", crash)
+    with pytest.raises(KeyboardInterrupt):
+        go(client, items)
+    fake = Fake()
+    _, client = start(tmp_path / "l", fake, items)
+    with pytest.raises(er.LimitError, match="interrupted"):
+        go(client, items)
+    assert fake.seen == []
+
+
+def test_restart_does_not_reset_the_clock(tmp_path: Path) -> None:
+    items = er.schedule("eval", IDS, 1, 0)
+    _, client = start(tmp_path / "l", Fake(), items, max_requests=1)
+    client.clock = lambda: 1000.0
+    with pytest.raises(er.LimitError):
+        go(client, items)
+    fake = Fake()
+    _, client = start(tmp_path / "l", fake, items)
+    client.clock = lambda: 1060.0
+    with pytest.raises(er.LimitError, match="time"):
+        go(client, items)
+    assert fake.seen == []
+
+
+@pytest.mark.parametrize(("tin", "tout"), [(5, None), (None, 2)])
+def test_partial_usage_keeps_the_known_part(
+    tmp_path: Path, tin: int | None, tout: int | None
+) -> None:
+    answer = reply('{"triples": []}')
+    answer.usage.prompt_tokens, answer.usage.completion_tokens = tin, tout
+    items = [er.Item("eval", "A", 1, "s1")]
+    ledger, client = start(tmp_path / "l", Fake(lambda k: answer), items)
+    go(client, items)
+    totals = ledger.totals()
+    assert totals["input_tokens"] + totals["output_tokens"] == (tin or 0) + (tout or 0)
+    assert totals["unknown_usage"] == 1
+    assert ledger.charged() == ledger.sent[1]["reserved"]
+
+
+def test_client_with_hidden_retries_is_refused(tmp_path: Path) -> None:
+    items = er.schedule("eval", ["s1"], 1, 0)
+    ledger = er.Ledger(tmp_path / "l", "x", items)
+    with pytest.raises(er.LimitError, match="retries"):
+        er.CountingClient(openai.OpenAI(api_key="x", base_url="http://x"), ledger, PROTOCOL)
+
+
+def test_scoring_checks_the_frozen_grid(tmp_path: Path) -> None:
+    items = er.schedule("eval", IDS, 2, 0)
+    ledger, client = start(tmp_path / "l", Fake(), items)
+    go(client, items)
+    assert len(er.predictions(ledger, "eval", IDS, 2)) == 6
+    for ids, repeats in ((IDS[:1], 2), (IDS, 1), (IDS, 3), ([*IDS, "s1"], 2)):
+        with pytest.raises(ValueError):
+            er.predictions(ledger, "eval", ids, repeats)
+
+
+def test_swapped_inputs_are_rejected(tmp_path: Path) -> None:
+    items = er.schedule("eval", IDS, 1, 0)
+    fake = Fake()
+    _, client = start(tmp_path / "l", fake, items)
+    swapped = {"s1": TEXTS["s2"], "s2": TEXTS["s1"]}
+    client.ledger.hash = er.protocol_hash(PROTOCOL, swapped, PREDICATES, CONFIGS, SETTINGS)
+    with pytest.raises(ValueError, match="another ID"):
+        er.run(items, swapped, PREDICATES, client, CONFIGS, SETTINGS)
+    assert fake.seen == []
