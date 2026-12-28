@@ -1,9 +1,9 @@
 Dry schedule, synthetic IDs, zero model calls.
-revision: 2affaba3206c0d44a6eb96622763f3310a0c2498
+revision: 933e59953744cfb601a390816e2ea8c8533660a1
 uncommitted code or config: False
 protocol status: draft
 verifier prompt verifier-v2: 15965a687f74ac3f
-configs/eval-protocol.yaml: f276b089af14afe7
+configs/eval-protocol.yaml: 6cc8fa84bb8e2786
 configs/data-manifest.json: b2ea87babba38882
 configs/extraction-dev.yaml: 645de59c5c4d5716
 configs/one-call-control-dev.yaml: d8184098946c3b20
