@@ -1,5 +1,5 @@
 Dry schedule, synthetic IDs, zero model calls.
-revision: 9d0d1a86ab596c7a291d79adcfde3c39340b8ae8
+revision: 2affaba3206c0d44a6eb96622763f3310a0c2498
 uncommitted code or config: False
 protocol status: draft
 verifier prompt verifier-v2: 15965a687f74ac3f
