@@ -7,6 +7,7 @@ from pathlib import Path
 import dspy
 from dotenv import load_dotenv
 from kg_gen import KGGen
+from kggen_outcome import outcome, unknown_usage
 
 MAX_CALLS = 40  # safety cap per sentence
 calls = []
@@ -77,12 +78,14 @@ for r in list(first.values())[:limit]:
         rec["status"] = "failed"
         rec["error"] = f"{type(e).__name__}: {e}"
     rec["calls"] = list(calls)
+    rec["outcome"] = outcome(rec)
     with out.open("a") as fh:
         fh.write(json.dumps(rec, default=str) + "\n")
     tin = sum(c.get("input_tokens") or 0 for c in calls)
     tout = sum(c.get("output_tokens") or 0 for c in calls)
-    unknown = sum(c.get("input_tokens") is None for c in calls)
-    print(r["id"], rec["status"], "calls", len(calls), "in", tin, "out", tout, "unknown", unknown)
+    missing_in, missing_out = unknown_usage(calls)
+    print(r["id"], rec["outcome"], "calls", len(calls), "in", tin, "out", tout)
+    print("    unknown input:", missing_in, "unknown output:", missing_out)
     for t in rec["triples"]:
         print("   ", t)
     if rec["status"] == "failed":
