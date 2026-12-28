@@ -1,15 +1,19 @@
 # Held-out evaluation protocol (#18)
 
-Status: **HOLD**, proposed on 2026-12-26. It needs a dated decision by the supervisor and curator.
-A hold blocks every evaluation call. Items marked (proposed) are not agreed yet.
+Status: **HOLD**, revised after the supervisor review of 2026-12-28. It needs a dated decision by the supervisor and curator.
+A hold blocks every model call, including probes, the KGGen pilot and retries. The settings below
+are the ones put forward for sign-off; none is final without the dated decision.
 
 ## Question and data
-Does a second verification step (C) justify its token cost compared with a one-call control (B)?
+On the same Text2KGBench sentences and checkpoint, how do one-call extraction with evidence rules
+(B) and extraction followed by batched verification (C) compare in official avg_f1 and in total
+tokens per sentence?
 
 - Text2KGBench DBpedia-WebNLG, commit 50a3d255. IDs and groups: `configs/data-manifest.json`.
 - Evaluation: 100 test sentences, 20 per ontology, 40 approximate source groups.
 - Development: 30 train sentences (5 for KGGen). Never pooled with evaluation.
-- Ontology choice: approval not recorded as merged (PR #39).
+- The five ontologies were approved (review on PR #38); PR #39 still has to be synchronized with
+  the manifest and generator.
 - Out of scope: MINE, the judge, standalone WebNLG, 8B and model-size comparisons.
 
 ## Methods
@@ -20,31 +24,55 @@ Does a second verification step (C) justify its token cost compared with a one-c
 | C | verifies the saved A triples of the same repeat, batches of at most 10 | no | 100 x 3 |
 | D | KGGen 0.4.0 with clustering | no | 100 x 1, matched to repeat 1 |
 
-B versus C compares complete workflows, not graph structure alone.
+B generates its own candidates; C only filters the saved A triples. The comparison is between
+complete workflows: it does not isolate the effect of a second call or of graph structure.
+C versus A measures the filter on fixed candidates.
 
 ## Settings
-- One checkpoint for all methods: `iairlab/qwen3.8-27b` (proposed; needs approval).
+- One checkpoint for all methods: `iairlab/qwen3.8-27b` (needs sign-off).
 - Output limit 4,096 tokens per request. The dev A run used its own config; evaluation uses 4,096.
-- Temperature 0.2; seeds 17, 29, 43 per repeat; 17 for D (proposed). Development used
-  temperature 0. If the gateway ignores seeds, report matched repeat IDs only.
-- One format repair; at most two transport retries per request.
+- Temperature 0.2; seeds 17, 29, 43 per repeat; 17 for D. Development used
+  temperature 0. If seeds are unsupported, use matched repeat IDs and disclose it.
+- One format repair; at most two transport retries per request, where applicable.
+- Log the effective settings, the code revision and whether a method saw the relation list.
 - B and C: `verifier-v2` rules (a34fe76). Prompt hashes: verifier 15965a687f74ac3f,
   A 0511e15c1b825deb, B 48531747adc577de (before the relation list is added).
 - Mapping: relation map v1.2 (5e7690f), SHA-256 cf78c52e082ff611.... Frozen before test output.
 - Scorer: unmodified `run_eval.py` at 50a3d255.
 
 ## Outcomes and analysis
-- Primary: official `avg_f1` on raw relation names, averaged over the three repeats.
-- Sensitivity: mapped names; unfiltered strict P/R/F1.
-- Failed or truncated output: stays in the denominator as no prediction, counted separately.
-- Valid empty graph: scored as an empty prediction, counted as valid.
-- Missing ID or repeat: the run is incomplete and no comparison is reported.
-- Hypothesis (proposed): F1(C) - F1(B) is at least +2 points.
-- Interval (proposed): paired bootstrap of source groups within ontology, 10,000 resamples,
-  seed 42, 95% percentile. It uses unrounded sentence scores from the official filtered triples.
-- Decision (proposed): C is worthwhile if the difference is at least +2 points and the lower
-  bound is above 0; not worthwhile if the upper bound is below +2; otherwise inconclusive.
-  Token cost is reported next to it. With 40 groups the interval may be wide.
+- Primary contrast: C - B on the official filtered `avg_f1`, raw relation names. The official
+  scorer stays unchanged.
+- Estimate and interval: recompute unrounded sentence F1 from the scorer's filtered triples.
+  Average sentences within each ontology, then weight the five ontologies and three repeats
+  equally.
+- Reported separately: mapped official scores and unfiltered field-wise strict P/R/F1.
+- All 100 sentences stay in the denominator of every repeat. Failures and unrecovered
+  truncations score as no prediction. Valid empty graphs are counted separately. Recovered
+  graphs are kept.
+- A missing ID or repeat blocks the comparison.
+- D is compared with repeat 1 only.
+
+### Interval
+Paired bootstrap: within each ontology, resample whole source groups with replacement (same number
+of groups), keeping all paired methods and repeats together. A group drawn twice counts its
+sentences twice in the ontology mean. 10,000 draws, seed 42, 95% percentile interval.
+
+### Decision (percentage points, C - B)
+| Result | Condition |
+|---|---|
+| promising | estimate >= +2 and lower bound > 0 |
+| below target | upper bound < +2 |
+| inconclusive | otherwise |
+
+Evidence for a gain of at least 2 points needs the lower bound to reach +2. An inconclusive
+interval does not show that the methods are equivalent.
+
+### Cost
+Total tokens are actual input plus output of every attempt, including repairs and retries. C is
+charged A plus verification; project spend counts the shared A once. The incremental tokens of C
+over B are reported next to the F1 result. Unknown usage blocks a cost verdict.
+The margin and cost interval proposed in #49 still have to be reconciled with this rule.
 
 ## Budget (tokens)
 | Part | Known or forecast |
@@ -64,24 +92,31 @@ Details: `results/budget-ledger.csv`.
 plus 20% reserve plus past spend would be about 3,215,175 tokens, above the cap by about 215,175.
 The D forecast rests on five sentences. The 3,000,000 cap stays in force (#18, 28 December).
 
-Limits (proposed): 4,000 requests and 24 hours per run for A-C, in `configs/eval-protocol.yaml`.
-Before each A-C request the runner reserves a worst case (input bytes, chat overhead and the
-full output limit) and refuses it if the project cap or a stage ceiling could be passed. A request
-with unknown usage keeps its reservation. Nothing is sent while past use or the remaining quota
-is unknown, or through a client that retries by itself. An interrupted row stops the run until
-an operator reconciles it; the time limit counts from the first request. KGGen is not under this
-guard yet, including DSPy fallbacks.
+Without any additional past spend and with unchanged A-C forecasts, D breaks even at about
+13,760 raw tokens per sentence before the 20% reserve. This does not raise the D stage ceiling.
+The forecast has not been redone for the v2 prompts.
+
+### Limits and guard
+4,000 requests and 24 hours per run for A-C are provisional. Before every request the guard must
+reserve a verified upper bound against the gateway quota and the stage and project balances,
+including outstanding requests and DSPy fallbacks, and keep the reservation if usage is unknown.
+In place for A-C: worst-case reservation, stop while past use or quota is unknown, no hidden
+client retries, stop on an interrupted row, a time limit that survives restarts.
+Not in place: the same for D (KGGen, clustering, DSPy fallbacks) and D's attempt and time limits.
 
 ## Stop rule
 Stop before the next request when a limit is reached, when settings or the fingerprint differ,
-or when a ledger is inconsistent. No sample reduction or model substitution without a new decision.
+or when a ledger is inconsistent. Stop if any upper bound is missing or the full plan no longer fits. No smaller sample or model
+substitution without a new decision.
 
 ## Open before "go"
-1. Approval of checkpoint, temperature, seeds, threshold, interval and limits.
-2. #41, #14 and #43 reviewed; #45 reviewed; KGGen brought under the spending guard.
-3. KGGen output-limit pilot: D keeps 4,096 unless a new limit is agreed.
-4. #46: run D, load the real evaluation inputs, score each repeat.
-5. Ontology approval (PR #39).
+1. Sign-off of checkpoint, settings, decision rule and limits.
+2. Reviews of #14/#43 and of the #45/#46 fixes.
+3. KGGen under the guard; official scoring per repeat; D run on fixtures; real evaluation inputs
+   loaded and checked against the manifest.
+4. Past usage and remaining quota reconciled with the gateway.
+5. PR #39 synchronized.
+6. KGGen output-limit pilot (needs separate call authorization): D keeps 4,096 unless agreed.
 
 ## Decision
 | Date | Decision | Supervisor | Curator |
