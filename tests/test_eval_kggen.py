@@ -5,6 +5,7 @@ from typing import Any
 import pytest
 
 from motallebzadeh_nir import eval_runner as er
+from motallebzadeh_nir.analysis import sentence_f1
 from test_eval_runner import IDS, TEXTS, Fake, go, reply, start
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "scripts/dev"))
@@ -81,6 +82,7 @@ def test_official_scorer_per_repeat(tmp_path: Path) -> None:
     out = score({("A", 1): rows, ("A", 2): [{"id": "s1", "triples": []}]}, refs, REPO, tmp_path)
     assert float(out["A", 1]["avg_f1"]) == 1.0
     assert float(out["A", 2]["avg_f1"]) == 0.0
+    assert sentence_f1((tmp_path / "A-1").glob("cases_*.jsonl")) == {"s1": 1.0}
     with pytest.raises(ValueError):
         score({("A", 1): []}, refs, REPO, tmp_path)
 

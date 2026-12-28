@@ -57,6 +57,7 @@ C versus A measures the filter on fixed candidates.
 Paired bootstrap: within each ontology, resample whole source groups with replacement (same number
 of groups), keeping all paired methods and repeats together. A group drawn twice counts its
 sentences twice in the ontology mean. 10,000 draws, seed 42, 95% percentile interval.
+Code: `src/motallebzadeh_nir/analysis.py`, checked on synthetic data only.
 
 ### Decision (percentage points, C - B)
 | Result | Condition |
