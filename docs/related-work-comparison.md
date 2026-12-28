@@ -69,47 +69,55 @@ Commit hashes are the repository HEAD on the check date, not necessarily the ver
 This section replaces the open question and the proposal above, which described the October plan
 (multi-agent comparison, token-matched budget, MINE).
 
-Revised question: does a separate verification step add value beyond the same rules in one call,
-and what does it cost in tokens?
+Revised question: on the same Text2KGBench sentences and checkpoint, how do one-prompt extraction
+with evidence rules (B) and extraction followed by batched verification (C) compare in raw official
+`avg_f1` and in total tokens per sentence?
+
+One-call control here means one generation prompt that carries the same evidence rules as the
+verifier.
 
 ### Four comparisons
 
 | Work | Training | Verification | One-call control | Token accounting | Repeated runs |
 |---|---|---|---|---|---|
-| PiVe (Findings of ACL 2024) | Small verifier model trained on perturbed graphs built from each dataset's training data (Sec. 3.1) | Verifier proposes missing triples that are fed back to the LLM iteratively, or applied offline (Sec. 3.2) | Not checked | Not checked; an offline mode is described as cheaper | Not checked |
-| GraphJudge (EMNLP 2025) | LoRA-fine-tuned LLaMA-2-7B judge | Yes/no judge filters each triple | Not found in the text read | Not reported in the text read | Not reported in the text read |
+| PiVe (Findings of ACL 2024) | T5-Large or Flan-T5-XXL verifier trained on perturbed graphs (Sec. 3.1, 4.2); GenWiki reuses the WebNLG+2020 verifier (Sec. 4.1) | Trained verifier predicts missing triples, fed back to the LLM or added offline (Sec. 3.2, 3.3) | No matched evidence-rule control; other prompts and Self-Refine are tested (Sec. 4.7, Table 4). The single-LLM-call offline mode still uses the trained verifier | Inference times (Table 3) and API cost discussed (Sec. 3.3, 4.8); no workflow token totals found | No independent repeat estimates found; correction iterations refine the same graph |
+| GraphJudge (EMNLP 2025) | LoRA-fine-tuned LLaMA-2-7B judge; the w/o KASFT ablation keeps an untuned judge (Sec. 5.3, Table 2) | Yes/no judge filters each triple; the w/o GJ ablation removes it | Not found in the text read; neither ablation implements B | Not reported in the text read | Not reported in the text read |
 | KGGen (NeurIPS 2025) | None reported in the comparison above | No source-support verification stage; stages are extraction, aggregation and resolution | Not found in the text read | Own cost only | Not reported for MINE-1 |
 | Tiwari et al., ontology-aware prompting (SEMANTiCS 2026) | QLoRA fine-tuning of LLaMA-3-8B for part of the prompting strategies | Rule-based three-filter validator, no extra model calls; evaluated on Text2KGBench | Not found; the ablation removes the validator | Not found | Not found; temperature 0 |
 
 Sources checked on 24 December 2026:
 
-- PiVe: https://arxiv.org/abs/2305.12392v3 (search excerpts only, not read in full)
-- GraphJudge and KGGen: versions pinned above, not re-read
+- PiVe: https://arxiv.org/abs/2305.12392v3 (full text of the arXiv version, 28 December)
+- GraphJudge: Sec. 5.3 and Table 2 re-checked in excerpts on 28 December
+  (https://aclanthology.org/2025.emnlp-main.554/)
+- KGGen: version pinned above, not re-read; its cost is measured on a 1M-character corpus
 - Tiwari et al.: https://doi.org/10.3233/SSW260009 (full text). On DBpedia-WebNLG its ablation
   reports average F1 0.64 without and 0.69 with the validator.
 - Text2KGBench (dataset and evaluator): https://arxiv.org/abs/2308.02357
 
 ### Gap
 
-Verifying triples is not new (PiVe, GraphJudge, Tiwari et al.), and neither is ontology-aware
-prompting. Among the works above we found no comparison of a prompt-only LLM verifier with one call
+Verifying triples is not new (PiVe, GraphJudge, Tiwari et al.), also without fine-tuning the judge
+(GraphJudge w/o KASFT), and neither is ontology-aware prompting. Among the works above we found no comparison of a prompt-only LLM verifier with one call
 that carries the same evidence rules, with token use and repeated runs reported. This is a limited
 search, not a priority claim.
 
 ### Testable contribution
 
-A controlled comparison on Text2KGBench DBpedia-WebNLG (100 held-out sentences, five ontologies,
-three repeats, one model): F1 and tokens for A (extraction), B (rules in one call) and C (separate
-verifier), with paired intervals. KGGen is an external reference run once.
+A paired quality-cost comparison of two complete workflows on Text2KGBench DBpedia-WebNLG. Planned:
+100 held-out sentences, five ontologies, three matched repeats, one checkpoint. A is extraction,
+B is one prompt with the evidence rules, C filters the saved A triples of the same repeat.
 
-- C versus A tests adding a verification stage to fixed candidates. C can only remove triples, so
-  recall cannot rise. The stage includes the quote requirement, so its effect is not separated from
-  the model's judgement; an offline quote filter on A is the control for this.
-- B versus C compares two implementations of the same rules. They also differ in candidate
-  generation, batching and access to the ontology relation list, so a difference cannot be
-  attributed to role separation alone.
-- A negative result (no clear F1 gain for C at a higher token cost) is reportable, stated with its
-  interval. It does not show that the methods are equivalent.
+- B versus C does not isolate the effect of a second call. B generates its own candidates, and the
+  two differ in verifier access to the ontology relation list, batching and output format.
+- C versus A measures the whole filter on fixed candidates. With fixed scoring, deletion cannot
+  raise recall. An offline quote check on A is only a diagnostic, because C can supply new evidence.
+- Intervals: paired bootstrap over source groups within each ontology. KGGen is an external
+  reference run once and compared with repeat 1 only.
+- Tokens: input and output of all attempts, including repairs and retries. C alone is charged A;
+  project spend counts the shared A once. Unknown usage blocks a cost verdict.
+- A costlier C with no clear gain is reportable. An inconclusive interval does not show that the
+  methods are equivalent.
 
 Limitations: one model, one dataset, short sentences, incomplete gold annotations, and an
 integration of known techniques rather than a new method.
