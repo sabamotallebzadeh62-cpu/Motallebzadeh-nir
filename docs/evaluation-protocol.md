@@ -108,7 +108,8 @@ reserve a verified upper bound against the gateway quota and the stage and proje
 including outstanding requests and DSPy fallbacks, and keep the reservation if usage is unknown.
 In place for A-C: worst-case reservation, stop while past use or quota is unknown, no hidden
 client retries, stop on an interrupted row, a time limit that survives restarts.
-Not in place: the same for D (KGGen, clustering, DSPy fallbacks) and D's attempt and time limits.
+D: scripts/dev/kggen_guard.py sends every DSPy request, fallbacks included, through the same
+guard; checked offline only. D has no separate attempt or time limit yet.
 
 ## Stop rule
 Stop before the next request when a limit is reached, when settings or the fingerprint differ,

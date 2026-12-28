@@ -32,6 +32,8 @@ class LoggedLM(dspy.LM):
         return resp
 
 
+sys.exit("On hold (#18): this script has no project spending guard. Use kggen_guard.py.")
+
 load_dotenv(".env")
 model = "openai/" + os.environ["EXTRACTOR_MODEL"]
 kg = KGGen(

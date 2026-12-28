@@ -203,9 +203,12 @@ class CountingClient:
             raise LimitError("the client retries by itself: set max_retries=0")
         self.client, self.ledger, self.protocol, self.clock = client, ledger, protocol, clock
         self.item: Item | None = None
+        self.stopped: LimitError | None = None  # a library may swallow the exception
+        self.calls: list[dict[str, Any]] = []  # guarded library calls of the current item
         self.chat = SimpleNamespace(completions=SimpleNamespace(create=self.create))
 
-    def create(self, **kwargs: Any) -> Any:
+    def reserve(self, kwargs: dict[str, Any]) -> tuple[int, int]:
+        """Check every limit and write the request to the ledger before it is sent."""
         used = self.ledger.totals()
         if used["requests"] >= self.protocol["max_requests"]:
             raise LimitError("request limit")
@@ -221,7 +224,7 @@ class CountingClient:
             raise LimitError("gateway quota")
         assert self.item is not None
         stage = self.item.method
-        if self.ledger.charged(stage) + need > self.protocol["max_stage_tokens"][stage]:
+        if self.ledger.charged(stage) + need > self.protocol["max_stage_tokens"].get(stage, 0):
             raise LimitError(f"stage token limit: {stage}")
         # Wall time since the first request: a restart or a pause does not reset it.
         now = self.clock()
@@ -237,18 +240,62 @@ class CountingClient:
             "sent", request=number, item=self.item, settings=settings, reserved=need
         )
         self.ledger.sent[number] = row
-        response = self.client.chat.completions.create(**kwargs)
-        usage = response.usage
+        return number, need
+
+    def record(
+        self, number: int, need: int, tin: int | None, tout: int | None, finish: str | None
+    ) -> None:
         reply = self.ledger.write(
-            "reply",
-            request=number,
-            input_tokens=usage.prompt_tokens if usage else None,
-            output_tokens=usage.completion_tokens if usage else None,
-            finish_reason=response.choices[0].finish_reason if response.choices else None,
+            "reply", request=number, input_tokens=tin, output_tokens=tout, finish_reason=finish
         )
         self.ledger.replies[number] = reply
-        if usage and (usage.prompt_tokens or 0) + (usage.completion_tokens or 0) > need:
-            raise LimitError("reported usage is above the reservation")
+        if (tin or 0) + (tout or 0) > need:
+            self.stopped = LimitError("reported usage is above the reservation")
+            raise self.stopped
+
+    def create(self, **kwargs: Any) -> Any:
+        number, need = self.reserve(kwargs)
+        response = self.client.chat.completions.create(**kwargs)
+        usage = response.usage
+        self.record(
+            number,
+            need,
+            usage.prompt_tokens if usage else None,
+            usage.completion_tokens if usage else None,
+            response.choices[0].finish_reason if response.choices else None,
+        )
+        return response
+
+    def guarded(
+        self,
+        send: Callable[[], Any],
+        prompt: str | None,
+        messages: list[dict[str, Any]] | None,
+        max_tokens: int,
+    ) -> Any:
+        """One physical request of a library (KGGen through DSPy, fallbacks included)."""
+        if self.stopped:
+            raise self.stopped
+        msgs = messages or [{"role": "user", "content": prompt}]
+        try:
+            if not all(isinstance(m.get("content"), str) for m in msgs):
+                raise LimitError("cannot bound a request without plain text content")
+            number, need = self.reserve({"messages": msgs, "max_tokens": max_tokens})
+        except LimitError as error:
+            self.stopped = error
+            raise
+        call: dict[str, Any] = {"finish_reason": None}
+        self.calls.append(call)
+        response = send()
+        usage = dict(response.usage or {})
+        call["finish_reason"] = response.choices[0].finish_reason
+        self.record(
+            number,
+            need,
+            usage.get("prompt_tokens"),
+            usage.get("completion_tokens"),
+            call["finish_reason"],
+        )
         return response
 
 
@@ -260,7 +307,7 @@ def run(
     configs: dict[str, ExtractionConfig],
     settings: Settings,
 ) -> None:
-    """Run the missing A, B and C items. D (KGGen) is scheduled but not run here."""
+    """Run the missing A, B and C items. D (KGGen) runs in run_kggen."""
     protocol, ledger = client.protocol, client.ledger
     check_inputs(list(texts.values()), {i.sentence_id for i in items})
     if ledger.hash != protocol_hash(protocol, texts, predicates, configs, settings):
@@ -299,16 +346,51 @@ def run(
         ledger.results[item] = ledger.write("result", item=item, parent=parent, result=data)
 
 
+def run_kggen(
+    items: list[Item],
+    texts: dict[str, dict[str, str]],
+    client: CountingClient,
+    generate: Callable[[str], tuple[list[list[str]], list[list[str]]]],
+    adapt: Callable[[dict[str, Any]], dict[str, Any]],
+) -> None:
+    """Run the missing D items. Call after run(), which checks the ledger fingerprint.
+
+    `generate` returns the triples before and after clustering and must send every model
+    request through client.guarded. `adapt` is scripts/dev/kggen_adapter.graphs.
+    """
+    ledger = client.ledger
+    check_inputs(list(texts.values()), {i.sentence_id for i in items})
+    if any(key != row["id"] for key, row in texts.items()):
+        raise ValueError("an input is stored under another ID")
+    for item in items:
+        if item.method != "D" or item in ledger.results:
+            continue
+        if ledger.open_requests(item):
+            raise LimitError(f"interrupted row, reconcile before resuming: {tuple(item)}")
+        client.item, client.calls = item, []
+        record: dict[str, Any] = {"id": item.sentence_id, "status": "ok", "calls": client.calls}
+        record["raw_triples"], record["triples"] = [], []
+        try:
+            record["raw_triples"], record["triples"] = generate(texts[item.sentence_id]["text"])
+        except Exception as error:
+            record["status"], record["error"] = "failed", f"{type(error).__name__}: {error}"
+        if client.stopped:
+            raise client.stopped
+        result = adapt(record) | {"error": record.get("error")}
+        ledger.results[item] = ledger.write("result", item=item, parent=None, result=result)
+
+
 def predictions(
-    ledger: Ledger, split: str, ids: list[str], repeats: int
+    ledger: Ledger, split: str, ids: list[str], repeats: int, kggen_repeats: int = 0
 ) -> dict[tuple[str, int], list[Any]]:
-    """Scorer input per (method, repeat) for A, B and C.
+    """Scorer input per (method, repeat).
 
     The expected grid comes from the frozen split, IDs and repeats, not from the run.
     Missing, extra and duplicate keys are rejected.
     """
-    expected = schedule(split, ids, repeats, 0)
-    extra = {item for item in ledger.results if item.method != "D"} - set(expected)
+    expected = schedule(split, ids, repeats, kggen_repeats)
+    seen = {i for i in ledger.results if kggen_repeats or i.method != "D"}
+    extra = seen - set(expected)
     if extra:
         raise ValueError(f"results outside the grid: {len(extra)}")
     out: dict[tuple[str, int], list[Any]] = {}
@@ -316,10 +398,11 @@ def predictions(
         if item not in ledger.results:
             raise ValueError(f"incomplete coverage: {tuple(item)}")
         result = ledger.results[item]["result"]
-        field = "verified_triples" if item.method == "C" else "triples"
-        triples = [[t["subject"], t["predicate"], t["object"]] for t in result[field]]
+        field = {"C": "verified_triples", "D": "clustered"}.get(item.method, "triples")
+        status = result["outcome"] if item.method == "D" else result["status"]
+        triples = [[t["subject"], t["predicate"], t["object"]] for t in result[field] or []]
         out.setdefault((item.method, item.repeat), []).append(
-            {"id": item.sentence_id, "status": result["status"], "triples": triples}
+            {"id": item.sentence_id, "status": status, "triples": triples}
         )
     return out
 

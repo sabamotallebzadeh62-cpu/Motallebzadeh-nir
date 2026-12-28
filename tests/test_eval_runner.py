@@ -34,7 +34,7 @@ PROTOCOL: dict[str, Any] = {
     "past_tokens": 0,
     "past_bound": 0,
     "quota_remaining": 100_000,
-    "max_stage_tokens": {"A": 100_000, "B": 100_000, "C": 100_000},
+    "max_stage_tokens": {"A": 100_000, "B": 100_000, "C": 100_000, "D": 100_000},
     "max_seconds": 60,
 }
 
