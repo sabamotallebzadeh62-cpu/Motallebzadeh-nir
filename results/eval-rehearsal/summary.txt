@@ -1,0 +1,6 @@
+Offline rehearsal with a fake model. No model call, no scores reported.
+sentences: 100, source groups: 40
+results: A 300, B 300, C 300, D 100
+fake requests: 1000, new requests on the second pass: 0
+official scorer cells (method x repeat): 10
+analysis completed: True
