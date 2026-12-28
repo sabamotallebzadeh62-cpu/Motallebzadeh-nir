@@ -30,6 +30,8 @@ PROTOCOL: dict[str, Any] = {
     "max_format_repairs": 1,
     "transport_retries": 2,
     "max_requests": 100,
+    "max_kggen_requests_per_item": 40,
+    "max_kggen_seconds_per_item": 600,
     "max_total_tokens": 100_000,
     "past_tokens": 0,
     "past_bound": 0,

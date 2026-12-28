@@ -22,6 +22,9 @@ max_total_tokens: 3000000
 past_tokens: 157995
 past_bound: null
 quota_remaining: null
-# Stage ceilings: forecast plus 20% (results/budget-ledger.csv). D is not run by this runner yet.
+# Stage ceilings: forecast plus 20% (results/budget-ledger.csv). D runs through run_kggen.
 max_stage_tokens: {A: 294108, B: 523308, C: 373764, D: 1400616}
 max_seconds: 86400
+# Per D sentence (proposed). A sentence over either limit fails and stays in the denominator.
+max_kggen_requests_per_item: 40
+max_kggen_seconds_per_item: 600

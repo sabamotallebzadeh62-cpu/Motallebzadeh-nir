@@ -109,7 +109,9 @@ including outstanding requests and DSPy fallbacks, and keep the reservation if u
 In place for A-C: worst-case reservation, stop while past use or quota is unknown, no hidden
 client retries, stop on an interrupted row, a time limit that survives restarts.
 D: scripts/dev/kggen_guard.py sends every DSPy request, fallbacks included, through the same
-guard; checked offline only. D has no separate attempt or time limit yet.
+guard; checked offline only. Proposed per D sentence: 40 requests and 600 s, checked before each
+request, with no transport retries. A sentence over a limit fails and stays in the denominator.
+The 4,000-request limit is shared by all four methods.
 
 ## Stop rule
 Stop before the next request when a limit is reached, when settings or the fingerprint differ,

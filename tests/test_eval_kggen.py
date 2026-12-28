@@ -83,3 +83,18 @@ def test_official_scorer_per_repeat(tmp_path: Path) -> None:
     assert float(out["A", 2]["avg_f1"]) == 0.0
     with pytest.raises(ValueError):
         score({("A", 1): []}, refs, REPO, tmp_path)
+
+
+@pytest.mark.parametrize(
+    ("change", "allowed"),
+    [({"max_kggen_requests_per_item": 2}, 2), ({"max_kggen_seconds_per_item": 0}, 0)],
+)
+def test_kggen_sentence_limit_fails_the_row(
+    tmp_path: Path, change: dict[str, Any], allowed: int
+) -> None:
+    items = [er.Item("eval", "D", 1, "s1")]
+    ledger, client = start(tmp_path / "l", Fake(), items, **change)
+    sent: list[str] = []
+    er.run_kggen(items, {"s1": TEXTS["s1"]}, client, generator(client, sent, calls=5), graphs)
+    assert len(sent) == allowed
+    assert ledger.results[items[0]]["result"]["status"] == "failed"

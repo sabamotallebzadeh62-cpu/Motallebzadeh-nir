@@ -39,6 +39,10 @@ class LimitError(RuntimeError):
     """A request, token or time limit was reached; nothing more is sent."""
 
 
+class ItemLimitError(RuntimeError):
+    """One D sentence used up its requests or time: it fails, the run goes on."""
+
+
 def schedule(split: str, ids: list[str], repeats: int, kggen_repeats: int) -> list[Item]:
     """A, B, C for every sentence and repeat (A before its C), then KGGen (D)."""
     if len(ids) != len(set(ids)):
@@ -205,6 +209,8 @@ class CountingClient:
         self.item: Item | None = None
         self.stopped: LimitError | None = None  # a library may swallow the exception
         self.calls: list[dict[str, Any]] = []  # guarded library calls of the current item
+        self.item_started = 0.0
+        self.capped = False  # the current D sentence reached its own limit
         self.chat = SimpleNamespace(completions=SimpleNamespace(create=self.create))
 
     def reserve(self, kwargs: dict[str, Any]) -> tuple[int, int]:
@@ -276,6 +282,11 @@ class CountingClient:
         """One physical request of a library (KGGen through DSPy, fallbacks included)."""
         if self.stopped:
             raise self.stopped
+        too_many = len(self.calls) >= self.protocol["max_kggen_requests_per_item"]
+        too_long = self.clock() - self.item_started >= self.protocol["max_kggen_seconds_per_item"]
+        if too_many or too_long:
+            self.capped = True
+            raise ItemLimitError("KGGen limit for this sentence")
         msgs = messages or [{"role": "user", "content": prompt}]
         try:
             if not all(isinstance(m.get("content"), str) for m in msgs):
@@ -368,6 +379,7 @@ def run_kggen(
         if ledger.open_requests(item):
             raise LimitError(f"interrupted row, reconcile before resuming: {tuple(item)}")
         client.item, client.calls = item, []
+        client.item_started, client.capped = client.clock(), False
         record: dict[str, Any] = {"id": item.sentence_id, "status": "ok", "calls": client.calls}
         record["raw_triples"], record["triples"] = [], []
         try:
@@ -376,6 +388,9 @@ def run_kggen(
             record["status"], record["error"] = "failed", f"{type(error).__name__}: {error}"
         if client.stopped:
             raise client.stopped
+        if client.capped:  # also when the library swallowed the exception
+            record["status"], record["error"] = "failed", "KGGen limit for this sentence"
+            record["triples"] = []
         result = adapt(record) | {"error": record.get("error")}
         ledger.results[item] = ledger.write("result", item=item, parent=None, result=result)
 
