@@ -1,0 +1,19 @@
+{
+  "mode": "pilot",
+  "protocol_hash": "220662239254163c",
+  "rows": {
+    "A": 5,
+    "B": 5,
+    "C": 5,
+    "D": 5
+  },
+  "usage": {
+    "requests": 90,
+    "input_tokens": 36156,
+    "output_tokens": 36656,
+    "unknown_usage": 0
+  },
+  "passed": true,
+  "problems": [],
+  "code": "f699ea841af3e87c"
+}
