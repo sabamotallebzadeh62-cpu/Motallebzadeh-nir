@@ -52,7 +52,10 @@ def check_ceilings(first: dict[str, Any], protocol: dict[str, Any]) -> None:
     for key in CEILINGS:
         old, new = first[key], protocol[key]
         if key == "max_stage_tokens":
-            raised = any(v > old.get(k, 0) for k, v in new.items())
+            if "none" in (old, new):
+                raised = new == "none" and old != "none"
+            else:
+                raised = any(v > old.get(k, 0) for k, v in new.items())
         else:
             raised = number(new) > number(old)
         if raised:
@@ -265,12 +268,7 @@ class CountingClient:
         self.capped = False  # the current D sentence reached its own limit
         self.chat = SimpleNamespace(completions=SimpleNamespace(create=self.create))
 
-    def reserve(self, kwargs: dict[str, Any]) -> tuple[int, int]:
-        """Check every limit and write the request to the ledger before it is sent."""
-        used = self.ledger.totals()
-        if used["requests"] >= self.protocol["max_requests"]:
-            raise LimitError("request limit")
-        need = worst_case(kwargs)
+    def check_tokens(self, need: int) -> None:
         past, quota = self.protocol["past_bound"], self.protocol["quota_remaining"]
         if past is None or past < self.protocol["past_tokens"]:
             raise LimitError("past usage is not reconciled or bounded")
@@ -284,6 +282,17 @@ class CountingClient:
         stage = self.item.method
         if self.ledger.charged(stage) + need > self.protocol["max_stage_tokens"].get(stage, 0):
             raise LimitError(f"stage token limit: {stage}")
+
+    def reserve(self, kwargs: dict[str, Any]) -> tuple[int, int]:
+        """Check every limit and write the request to the ledger before it is sent."""
+        used = self.ledger.totals()
+        if used["requests"] >= self.protocol["max_requests"]:
+            raise LimitError("request limit")
+        need = worst_case(kwargs)
+        assert self.item is not None
+        # "none": the supervisor removed the token limit (29 December). Usage is still logged.
+        if self.protocol["max_total_tokens"] != "none":
+            self.check_tokens(need)
         # Wall time since the first request: a restart or a pause does not reset it.
         now = self.clock()
         started = now if self.ledger.started_at is None else self.ledger.started_at

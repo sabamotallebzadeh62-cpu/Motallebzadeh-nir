@@ -31,7 +31,9 @@ def load(manifest_path: Path, repo: Path, split: str = "eval") -> EvalData:
     predicates: dict[str, list[str]] = {}
     references: list[dict[str, Any]] = []
     for ontology in sorted(set(wanted.values())):
-        name = f"data/dbpedia_webnlg/ground_truth/{ontology}_ground_truth.jsonl"
+        # Development sentences come from the upstream train split (used by the pilot).
+        folder, suffix = ("train", "train") if split == "dev" else ("ground_truth", "ground_truth")
+        name = f"data/dbpedia_webnlg/{folder}/{ontology}_{suffix}.jsonl"
         raw = (repo / name).read_bytes()
         if hashlib.sha256(raw).hexdigest() != manifest["file_sha256"][name]:
             raise ValueError(f"file differs from the manifest: {name}")

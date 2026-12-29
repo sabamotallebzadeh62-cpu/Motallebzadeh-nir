@@ -1,5 +1,7 @@
-# Held-out evaluation protocol for #46. DRAFT until #18 is agreed: no live entry point exists.
-status: draft
+# Held-out evaluation protocol. GO from the supervisor on 29 December 2026 (relayed by the
+# author): no token limit; run only outside Moscow working hours, weekends and public
+# holidays; record all usage; validate the live runner with a pilot first.
+status: go
 split: eval
 manifest: configs/data-manifest.json
 a_config: configs/extraction-dev.yaml
@@ -18,17 +20,25 @@ bootstrap_seed: 42
 max_format_repairs: 1
 transport_retries: 2
 # Resource limits (requests include every retry). Proposed values, to be agreed in #18.
-max_requests: 4000
-# Whole-project cap. past_tokens is the known past spend. Nothing is sent while past_bound
-# (reconciled or safe upper bound of all past use) or quota_remaining is null. "none": no
-# administrative quota (#45, 29 December; LiteLLM off working hours only). The 3M cap stays.
-max_total_tokens: 3000000
+max_requests: 12000
+# No token limit since 29 December. past_tokens is the known past spend; earlier use beyond it
+# stays unknown (past_bound: null). Every attempt of this run is still logged.
+max_total_tokens: none
 past_tokens: 157995
 past_bound: null
 quota_remaining: none
-# Stage ceilings: forecast plus 20% (results/budget-ledger.csv). D runs through run_kggen.
-max_stage_tokens: {A: 294108, B: 523308, C: 373764, D: 1400616}
-max_seconds: 86400
+max_stage_tokens: none
+# Wall time from the first request, pauses included (15 days).
+max_seconds: 1296000
 # Per D sentence (proposed). A sentence over either limit fails and stays in the denominator.
-max_kggen_requests_per_item: 40
-max_kggen_seconds_per_item: 600
+max_kggen_requests_per_item: 100
+max_kggen_seconds_per_item: 1800
+# When live requests are allowed (Moscow time). Working hours are not defined in the GO, so
+# 09:00-20:00 on working days is treated as closed. Holidays: Russian production calendar
+# 2027 (31 December 2026 to 10 January 2027 are days off).
+window:
+  work_start_hour: 9
+  work_end_hour: 20
+  row_margin_minutes: 35
+  days_off: ["2026-12-31", "2027-01-01", "2027-01-04", "2027-01-05", "2027-01-06",
+             "2027-01-07", "2027-01-08"]

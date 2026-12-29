@@ -1,6 +1,6 @@
 # Held-out evaluation protocol (#18)
 
-Status: **HOLD**, revised after the supervisor review of 2026-12-28. It needs a dated decision by the supervisor and curator.
+Status: **GO** (29 December 2026), see the last section. Earlier HOLD and budget text below is kept as history.
 A hold blocks every model call, including probes, the KGGen pilot and retries. The settings below
 are the ones put forward for sign-off; none is final without the dated decision.
 
@@ -156,3 +156,18 @@ substitution without a new decision.
 | Date | Decision | Supervisor | Curator |
 |---|---|---|---|
 | | | | |
+
+## GO and live run (29 December 2026)
+
+This section replaces the earlier HOLD, token cap, stage limits and prior-usage block.
+
+- GO from the supervisor, relayed by the author: no token limit; live runs only outside Moscow
+  working hours, on weekends and public holidays; record all usage including retries and
+  failures; keep unknown usage marked; validate the live runner with a small pilot first.
+- Working hours are not defined in the GO. The runner treats 09:00-20:00 Moscow time on working
+  days as closed. 31 December 2026 to 10 January 2027 are days off in Russia.
+- Entry point: `scripts/run_eval.py`. The pilot uses one development sentence per ontology and
+  one repeat. The full run starts only after a passing pilot with the same code.
+- Safety limits (not a budget): 12,000 requests in total; 100 requests and 1,800 s per D sentence.
+- Scores: official original names (primary), mapped names, and strict sentence-level scores for
+  both (secondary). Some mapping aliases come from development outputs.
