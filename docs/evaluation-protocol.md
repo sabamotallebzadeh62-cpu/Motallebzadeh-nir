@@ -12,8 +12,8 @@ tokens per sentence?
 - Text2KGBench DBpedia-WebNLG, commit 50a3d255. IDs and groups: `configs/data-manifest.json`.
 - Evaluation: 100 test sentences, 20 per ontology, 40 approximate source groups.
 - Development: 30 train sentences (5 for KGGen). Never pooled with evaluation.
-- The five ontologies were approved (review on PR #38); PR #39 still has to be synchronized with
-  the manifest and generator.
+- The five ontologies were approved (review on PR #38). The manifest and generator carry that
+  note, as in PR #39.
 - Out of scope: MINE, the judge, standalone WebNLG, 8B and model-size comparisons.
 
 ## Methods
@@ -101,7 +101,13 @@ The D forecast rests on five sentences. The 3,000,000 cap stays in force (#18, 2
 
 Without any additional past spend and with unchanged A-C forecasts, D breaks even at about
 13,760 raw tokens per sentence before the 20% reserve. This does not raise the D stage ceiling.
-The forecast has not been redone for the v2 prompts.
+
+### v2 prompt sensitivity (offline estimate, not measured)
+System prompts in bytes, v1 -> v2: A 334 -> 334, B 798 -> 915, verifier 700 -> 686. Counting one
+token per added byte as a deliberately high figure, B adds at most 117 x 300 = 35,100 input tokens,
+42,120 with reserve, so headroom would fall from 250,209 to 208,089. The shorter verifier prompt is
+not credited. Not covered: changed output length under v2, repair messages, and A's output limit of
+4,096 instead of 2,048, which matters only for answers that would have been cut at 2,048.
 
 ### Limits and guard
 4,000 requests and 24 hours per run for A-C are provisional. Before every request the guard must
@@ -125,8 +131,7 @@ substitution without a new decision.
 3. KGGen under the guard; official scoring per repeat; D run on fixtures; real evaluation inputs
    loaded and checked against the manifest.
 4. Past usage and remaining quota reconciled with the gateway.
-5. PR #39 synchronized.
-6. KGGen output-limit pilot (needs separate call authorization): D keeps 4,096 unless agreed.
+5. KGGen output-limit pilot (needs separate call authorization): D keeps 4,096 unless agreed.
 
 ## Decision
 | Date | Decision | Supervisor | Curator |
