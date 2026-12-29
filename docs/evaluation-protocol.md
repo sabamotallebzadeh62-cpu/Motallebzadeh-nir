@@ -102,6 +102,16 @@ The D forecast rests on five sentences. The 3,000,000 cap stays in force (#18, 2
 Without any additional past spend and with unchanged A-C forecasts, D breaks even at about
 13,760 raw tokens per sentence before the 20% reserve. This does not raise the D stage ceiling.
 
+### Retry and output-limit sensitivity (scenarios, with 20% reserve, headroom 250,209)
+| Scenario | Added tokens | Headroom left |
+|---|---|---|
+| +100 tokens per B and verifier outcome | 72,000 | 178,209 |
+| 5% of all forecast calls repeated | 129,590 | 120,619 |
+| 10% of all forecast calls repeated | 259,180 | -8,971 |
+| 5% of A answers use 2,048 more tokens (15 of 300) | 36,864 | 213,345 |
+
+Unknown past spend is in none of these.
+
 ### v2 prompt sensitivity (offline estimate, not measured)
 System prompts in bytes, v1 -> v2: A 334 -> 334, B 798 -> 915, verifier 700 -> 686. Counting one
 token per added byte as a deliberately high figure, B adds at most 117 x 300 = 35,100 input tokens,
@@ -119,6 +129,15 @@ D: scripts/dev/kggen_guard.py sends every DSPy request, fallbacks included, thro
 guard; checked offline only. Proposed per D sentence: 40 requests and 600 s, checked before each
 request, with no transport retries. A sentence over a limit fails and stays in the denominator.
 The 4,000-request limit is shared by all four methods.
+
+### Enforcement details
+- Seed 42 for every bootstrap (#18, #49); extraction seeds as above, sent by the guarded LM for D.
+- Ties: estimate, percentiles and rho are rounded to 9 decimals before any comparison.
+- A resumed run may lower but not raise a ceiling. D attempts and start time come from the ledger.
+- A reply with 0 input and 0 output tokens counts as unknown usage.
+- No administrative quota applies (#45, 29 December). LiteLLM is used outside working hours only;
+  the runner does not enforce the hours.
+- Limits are stop rules and do not guarantee completion: D alone could use all 4,000 requests.
 
 ## Stop rule
 Stop before the next request when a limit is reached, when settings or the fingerprint differ,

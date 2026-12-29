@@ -39,6 +39,28 @@ class LimitError(RuntimeError):
     """A request, token or time limit was reached; nothing more is sent."""
 
 
+def ceilings(protocol: dict[str, Any]) -> dict[str, Any]:
+    return {k: protocol[k] for k in (*CEILINGS, "past_bound")}
+
+
+def check_ceilings(first: dict[str, Any], protocol: dict[str, Any]) -> None:
+    """A resumed run may lower a ceiling, never raise it."""
+
+    def number(value: Any) -> float:
+        return float("inf") if value in (None, "none") else value
+
+    for key in CEILINGS:
+        old, new = first[key], protocol[key]
+        if key == "max_stage_tokens":
+            raised = any(v > old.get(k, 0) for k, v in new.items())
+        else:
+            raised = number(new) > number(old)
+        if raised:
+            raise LimitError(f"ceiling raised on resume: {key}")
+    if number(protocol["past_bound"]) < number(first["past_bound"]):
+        raise LimitError("past usage bound lowered on resume")
+
+
 class ItemLimitError(RuntimeError):
     """One D sentence used up its requests or time: it fails, the run goes on."""
 
@@ -65,11 +87,11 @@ def protocol_hash(
 ) -> str:
     """Everything that can change an answer: settings, model, seed, prompts and inputs.
 
-    Resource limits are left out, so a run stopped by a limit can be resumed with a higher one.
+    Run-wide ceilings and past spend are left out; the ledger stores them and refuses increases.
     """
     protocol = {
-        k: v for k, v in protocol.items() if not k.startswith(("max_", "past_", "quota_"))
-    } | {k: protocol[k] for k in ("max_tokens", "max_format_repairs")}
+        k: v for k, v in protocol.items() if k not in (*CEILINGS, "past_tokens", "past_bound")
+    }
     extra = [
         settings.extractor_model,
         str(settings.seed),
@@ -96,6 +118,16 @@ def digest(data: Any) -> str:
     return hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()[:16]
 
 
+CEILINGS = (
+    "max_requests",
+    "max_total_tokens",
+    "max_stage_tokens",
+    "max_seconds",
+    "quota_remaining",
+)
+FINAL = ("ok", "failed")
+
+
 class Ledger:
     """Append-only JSONL: one 'sent' and 'reply' line per request, one 'result' per item."""
 
@@ -104,6 +136,7 @@ class Ledger:
         self.results: dict[Item, dict[str, Any]] = {}
         self.sent: dict[int, dict[str, Any]] = {}
         self.started_at: float | None = None
+        self.limits: dict[str, Any] | None = None  # ceilings of the first request
         self.reconciled: dict[Item, int] = {}  # requests an operator has accounted for
         self.replies: dict[int, dict[str, Any]] = {}
         planned = set(items)
@@ -114,7 +147,7 @@ class Ledger:
             if row["type"] == "start":
                 if self.started_at is not None:
                     raise ValueError("ledger has two start times")
-                self.started_at = row["at"]
+                self.started_at, self.limits = row["at"], row["limits"]
             elif row["type"] == "reconcile":
                 self.reconciled[Item(*row["item"])] = row["requests"]
             elif row["type"] == "sent":
@@ -131,8 +164,24 @@ class Ledger:
                     raise ValueError(f"duplicate or unplanned result: {tuple(item)}")
                 self.results[item] = row
         for item, row in self.results.items():
+            result = row["result"]
+            if result.get("status") not in FINAL:
+                raise ValueError(f"result is not final: {tuple(item)}")
+            if result.get("document_id", result.get("id")) != item.sentence_id:
+                raise ValueError(f"result of another sentence: {tuple(item)}")
+            if row["requests"] != self.requests_of(item):
+                raise ValueError(f"result does not match its requests: {tuple(item)}")
             if item.method == "C" and row["parent"] != self.parent_of(item):
                 raise ValueError(f"C result has another A parent: {tuple(item)}")
+
+    def requests_of(self, item: Item) -> list[int]:
+        return [n for n, row in self.sent.items() if Item(*row["item"]) == item]
+
+    def finish(self, item: Item, parent: str | None, result: dict[str, Any]) -> None:
+        requests = self.requests_of(item)
+        self.results[item] = self.write(
+            "result", item=item, parent=parent, requests=requests, result=result
+        )
 
     def open_requests(self, item: Item) -> int:
         """Requests of an unfinished item that nobody has accounted for."""
@@ -150,7 +199,8 @@ class Ledger:
         self.reconciled[item] = count
 
     def parent_of(self, item: Item) -> str:
-        return digest(self.results[item._replace(method="A")]["result"])
+        a = item._replace(method="A")
+        return digest([a, self.results[a]["result"]])
 
     def write(self, kind: str, **fields: Any) -> dict[str, Any]:
         row = {"type": kind, "protocol": self.hash, **fields}
@@ -206,6 +256,8 @@ class CountingClient:
         if getattr(client, "max_retries", 0) != 0:
             raise LimitError("the client retries by itself: set max_retries=0")
         self.client, self.ledger, self.protocol, self.clock = client, ledger, protocol, clock
+        if ledger.limits is not None:
+            check_ceilings(ledger.limits, protocol)
         self.item: Item | None = None
         self.stopped: LimitError | None = None  # a library may swallow the exception
         self.calls: list[dict[str, Any]] = []  # guarded library calls of the current item
@@ -222,11 +274,11 @@ class CountingClient:
         past, quota = self.protocol["past_bound"], self.protocol["quota_remaining"]
         if past is None or past < self.protocol["past_tokens"]:
             raise LimitError("past usage is not reconciled or bounded")
-        if quota is None:
+        if quota is None:  # "none" states that no administrative quota applies
             raise LimitError("remaining quota is unknown")
         if past + self.ledger.charged() + need > self.protocol["max_total_tokens"]:
             raise LimitError("project token cap")
-        if self.ledger.charged() + need > quota:
+        if quota != "none" and self.ledger.charged() + need > quota:
             raise LimitError("gateway quota")
         assert self.item is not None
         stage = self.item.method
@@ -238,12 +290,13 @@ class CountingClient:
         if now - started >= self.protocol["max_seconds"]:
             raise LimitError("time limit")
         if self.ledger.started_at is None:
-            self.ledger.write("start", at=now)
+            self.ledger.limits = ceilings(self.protocol)
+            self.ledger.write("start", at=now, limits=self.ledger.limits)
             self.ledger.started_at = now
         number = len(self.ledger.sent) + 1
         settings = {k: v for k, v in kwargs.items() if k != "messages"}
         row = self.ledger.write(
-            "sent", request=number, item=self.item, settings=settings, reserved=need
+            "sent", request=number, item=self.item, settings=settings, reserved=need, at=now
         )
         self.ledger.sent[number] = row
         return number, need
@@ -251,6 +304,9 @@ class CountingClient:
     def record(
         self, number: int, need: int, tin: int | None, tout: int | None, finish: str | None
     ) -> None:
+        # 0/0 or a negative count is not a measurement: keep the reservation.
+        if (tin == 0 and tout == 0) or (tin or 0) < 0 or (tout or 0) < 0:
+            tin = tout = None
         reply = self.ledger.write(
             "reply", request=number, input_tokens=tin, output_tokens=tout, finish_reason=finish
         )
@@ -278,12 +334,17 @@ class CountingClient:
         prompt: str | None,
         messages: list[dict[str, Any]] | None,
         max_tokens: int,
+        used: dict[str, Any],
     ) -> Any:
         """One physical request of a library (KGGen through DSPy, fallbacks included)."""
         if self.stopped:
             raise self.stopped
-        too_many = len(self.calls) >= self.protocol["max_kggen_requests_per_item"]
-        too_long = self.clock() - self.item_started >= self.protocol["max_kggen_seconds_per_item"]
+        assert self.item is not None
+        # Counted from the ledger, so a restart or reconciliation does not reset them.
+        earlier = self.ledger.requests_of(self.item)
+        started = self.ledger.sent[earlier[0]]["at"] if earlier else self.item_started
+        too_many = len(earlier) >= self.protocol["max_kggen_requests_per_item"]
+        too_long = self.clock() - started >= self.protocol["max_kggen_seconds_per_item"]
         if too_many or too_long:
             self.capped = True
             raise ItemLimitError("KGGen limit for this sentence")
@@ -291,7 +352,14 @@ class CountingClient:
         try:
             if not all(isinstance(m.get("content"), str) for m in msgs):
                 raise LimitError("cannot bound a request without plain text content")
-            number, need = self.reserve({"messages": msgs, "max_tokens": max_tokens})
+            expected = {
+                "model": self.protocol["model"],
+                "temperature": self.protocol["temperature"],
+                "seed": self.protocol["seeds"][self.item.repeat - 1],
+            }
+            if used != expected or max_tokens != self.protocol["max_tokens"]:
+                raise LimitError(f"KGGen settings differ from the protocol: {used}")
+            number, need = self.reserve({"messages": msgs, "max_tokens": max_tokens} | used)
         except LimitError as error:
             self.stopped = error
             raise
@@ -323,6 +391,8 @@ def run(
     check_inputs(list(texts.values()), {i.sentence_id for i in items})
     if ledger.hash != protocol_hash(protocol, texts, predicates, configs, settings):
         raise ValueError("ledger fingerprint does not match these settings and inputs")
+    if settings.extractor_model != protocol["model"]:
+        raise ValueError("model differs from the protocol")
     settings = settings.model_copy(update={"llm_max_retries": protocol["transport_retries"]})
     shared = {k: protocol[k] for k in ("max_tokens", "temperature", "max_format_repairs")}
     if any(key != row["id"] for key, row in texts.items()):
@@ -353,8 +423,7 @@ def run(
             )
             parser = parse_one_call if item.method == "B" else None
             result = extract(api, chunk, cfg, repeat_settings, parser).result
-        data = result.model_dump(mode="json")
-        ledger.results[item] = ledger.write("result", item=item, parent=parent, result=data)
+        ledger.finish(item, parent, result.model_dump(mode="json"))
 
 
 def run_kggen(
@@ -392,7 +461,7 @@ def run_kggen(
             record["status"], record["error"] = "failed", "KGGen limit for this sentence"
             record["triples"] = []
         result = adapt(record) | {"error": record.get("error")}
-        ledger.results[item] = ledger.write("result", item=item, parent=None, result=result)
+        ledger.finish(item, None, result)
 
 
 def predictions(

@@ -17,15 +17,20 @@ class GuardedLM(dspy.LM):
     def forward(self, prompt=None, messages=None, **kwargs):
         limit = kwargs.get("max_tokens") or self.kwargs.get("max_tokens")
         send = super().forward
+        used = {
+            "model": self.model.removeprefix("openai/"),
+            "temperature": kwargs.get("temperature", self.kwargs.get("temperature")),
+            "seed": kwargs.get("seed", self.kwargs.get("seed")),
+        }
         return self.guard.guarded(
-            lambda: send(prompt=prompt, messages=messages, **kwargs), prompt, messages, limit
+            lambda: send(prompt=prompt, messages=messages, **kwargs), prompt, messages, limit, used
         )
 
 
-def generator(guard: Any, model: str, **kwargs: Any):
-    """A generate(text) for eval_runner.run_kggen."""
+def generator(guard: Any, model: str, seed: int, **kwargs: Any):
+    """A generate(text) for eval_runner.run_kggen. KGGen itself takes no seed; the LM does."""
     kg = KGGen(model=model, **kwargs)
-    kg.lm = GuardedLM(guard, model, **kwargs)
+    kg.lm = GuardedLM(guard, model, seed=seed, **kwargs)
 
     def generate(text: str):
         graph = kg.generate(input_data=text)

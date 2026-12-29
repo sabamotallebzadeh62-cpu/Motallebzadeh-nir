@@ -8,20 +8,24 @@ methods: [A, B, C]
 repeats: 3
 kggen_repeats: 1
 # The same effective settings for A, B and C.
+model: iairlab/qwen3.8-27b
 max_tokens: 4096
 temperature: 0.2
 # One seed per A/B/C repeat; KGGen uses the first.
 seeds: [17, 29, 43]
+# One bootstrap seed for every comparison (#18, #49).
+bootstrap_seed: 42
 max_format_repairs: 1
 transport_retries: 2
 # Resource limits (requests include every retry). Proposed values, to be agreed in #18.
 max_requests: 4000
 # Whole-project cap. past_tokens is the known past spend. Nothing is sent while past_bound
-# (reconciled or safe upper bound of all past use) or quota_remaining (gateway) is null.
+# (reconciled or safe upper bound of all past use) or quota_remaining is null. "none": no
+# administrative quota (#45, 29 December; LiteLLM off working hours only). The 3M cap stays.
 max_total_tokens: 3000000
 past_tokens: 157995
 past_bound: null
-quota_remaining: null
+quota_remaining: none
 # Stage ceilings: forecast plus 20% (results/budget-ledger.csv). D runs through run_kggen.
 max_stage_tokens: {A: 294108, B: 523308, C: 373764, D: 1400616}
 max_seconds: 86400

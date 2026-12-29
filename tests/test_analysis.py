@@ -58,8 +58,14 @@ def test_unknown_cost_and_missing_rows() -> None:
 
 def test_c_is_charged_its_own_a_and_partial_usage_is_unknown() -> None:
     class Stub:
-        sent = {n: {"item": ["eval", m, 1, "s"]} for n, m in enumerate("ABC")}
+        sent: dict[int, dict[str, Any]] = {
+            n: {"item": ["eval", m, 1, "s"]} for n, m in enumerate("ABC")
+        }
         replies = {n: {"input_tokens": 10, "output_tokens": n} for n in range(3)}
+        results = {Item("eval", "A", 1, "s"): {"result": {"triples": [1]}}}
+
+        def requests_of(self, item: Item) -> list[int]:
+            return [n for n, row in self.sent.items() if Item(*row["item"]) == item]
 
     ledger: Any = Stub()
     assert item_tokens(ledger, Item("eval", "C", 1, "s")) == 22
@@ -81,3 +87,23 @@ def test_sentence_f1_is_unrounded_and_checked(tmp_path: Path) -> None:
     path.write_text(json.dumps(row | {"f1": "0.50"}) + "\n")
     with pytest.raises(ValueError):
         sentence_f1([path])
+
+
+def test_exact_margin_is_a_tie_not_below_target() -> None:
+    f1 = {("B", r): dict.fromkeys(ONTOLOGY, 0.56) for r in (1, 2, 3)}
+    f1 |= {("C", r): dict.fromkeys(ONTOLOGY, 0.58) for r in (1, 2, 3)}
+    tokens: Any = {
+        (m, r): dict.fromkeys(ONTOLOGY, 800 if m == "B" else 1000) for m in "BC" for r in (1, 2, 3)
+    }
+    out = compare(f1, tokens, ONTOLOGY, GROUP, [1, 2, 3], draws=200)
+    assert (out["delta_c_minus_b"], out["decision"]) == (2.0, "promising")
+    assert out["gain_of_margin_shown"] is True
+    assert out["b_meets_49"] is False
+    assert out["interval_b_minus_c"] == (-2.0, -2.0)
+
+
+def test_equal_cost_and_invalid_cost() -> None:
+    assert run({}, cost_c=100)["b_meets_49"] is False
+    for bad in (0, -1, float("inf")):
+        out = run({}, cost_c=bad)
+        assert (out["rho"], out["b_meets_49"]) == (None, None)

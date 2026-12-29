@@ -38,7 +38,7 @@ def reply(content: str) -> Any:
 def main() -> None:
     protocol = yaml.safe_load(Path("configs/eval-protocol.yaml").read_text())
     # In memory only: the real file keeps both unknown, which blocks any live request.
-    protocol |= {"past_bound": protocol["past_tokens"], "quota_remaining": 3_000_000}
+    protocol |= {"past_bound": protocol["past_tokens"], "quota_remaining": "none"}
     data = load(Path(protocol["manifest"]), REPO)
     configs = {m: ExtractionConfig.from_yaml(Path(protocol[f"{m.lower()}_config"])) for m in "AB"}
     settings = Settings(
@@ -74,8 +74,13 @@ def main() -> None:
         def generate(text: str) -> tuple[list[list[str]], list[list[str]]]:
             usage = {"prompt_tokens": 10, "completion_tokens": 5}
             response = SimpleNamespace(usage=usage, choices=reply("fake").choices)
-            client.guarded(lambda: response, text, None, protocol["max_tokens"])
-            return [], []
+            used = {
+                "model": protocol["model"],
+                "temperature": protocol["temperature"],
+                "seed": protocol["seeds"][0],
+            }
+            client.guarded(lambda: response, text, None, protocol["max_tokens"], used)
+            return [["A", "r", "B"]], [["A", "r", "B"]]
 
         def everything() -> None:
             er.run(items, data.texts, data.predicates, client, configs, settings)
@@ -97,7 +102,14 @@ def main() -> None:
                     i: item_tokens(ledger, er.Item(protocol["split"], method, repeat, i))
                     for i in ids
                 }
-        result = compare(f1, tokens, ontology, data.groups, list(range(1, repeats + 1)))
+        result = compare(
+            f1,
+            tokens,
+            ontology,
+            data.groups,
+            list(range(1, repeats + 1)),
+            seed=protocol["bootstrap_seed"],
+        )
         count = Counter(item.method for item in ledger.results)
         lines = [
             "Offline rehearsal with a fake model. No model call, no scores reported.",

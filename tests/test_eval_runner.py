@@ -26,6 +26,7 @@ CONFIGS = {
 PROTOCOL: dict[str, Any] = {
     "max_tokens": 100,
     "temperature": 0.2,
+    "model": Settings(llm_base_url="http://x").extractor_model,
     "seeds": [17, 29, 43],
     "max_format_repairs": 1,
     "transport_retries": 2,
@@ -113,10 +114,23 @@ def test_repeats_are_separate_and_settings_are_explicit(tmp_path: Path) -> None:
     assert [c["seed"] for c in fake.seen] == [s for s in (17, 29, 43) for _ in range(6)]
 
 
+def stop_before_request(ledger: er.Ledger, number: int) -> None:
+    """Simulated kill before the given request is written, so nothing of it was sent."""
+    write = ledger.write
+
+    def killed(kind: str, **fields: Any) -> dict[str, Any]:
+        if kind == "sent" and fields["request"] == number:
+            raise KeyboardInterrupt
+        return write(kind, **fields)
+
+    ledger.write = killed  # type: ignore[method-assign]
+
+
 def test_interrupted_run_resumes_only_missing_work(tmp_path: Path) -> None:
     items = er.schedule("eval", IDS, 2, 0)
-    ledger, client = start(tmp_path / "l", Fake(), items, max_requests=4)
-    with pytest.raises(er.LimitError):
+    ledger, client = start(tmp_path / "l", Fake(), items)
+    stop_before_request(ledger, 5)
+    with pytest.raises(KeyboardInterrupt):
         go(client, items)
     with pytest.raises(ValueError, match="incomplete"):
         er.predictions(ledger, "eval", IDS, 2)
@@ -284,8 +298,9 @@ def test_stop_between_verifier_batches_is_not_sent_again(tmp_path: Path) -> None
     items = er.schedule("eval", ["s1"], 1, 0)
     big = {"max_total_tokens": 10**6, "max_stage_tokens": {m: 10**6 for m in "ABC"}}
     fake = Fake(answer)
-    _, client = start(tmp_path / "l", fake, items, max_requests=3, **big)
-    with pytest.raises(er.LimitError, match="request limit"):
+    ledger, client = start(tmp_path / "l", fake, items, **big)
+    stop_before_request(ledger, 4)
+    with pytest.raises(KeyboardInterrupt):
         go(client, items)
     fake = Fake(answer)
     _, client = start(tmp_path / "l", fake, items, **big)
@@ -318,9 +333,10 @@ def test_crash_after_the_reply_is_not_sent_again(
 
 def test_restart_does_not_reset_the_clock(tmp_path: Path) -> None:
     items = er.schedule("eval", IDS, 1, 0)
-    _, client = start(tmp_path / "l", Fake(), items, max_requests=1)
+    ledger, client = start(tmp_path / "l", Fake(), items)
+    stop_before_request(ledger, 2)
     client.clock = lambda: 1000.0
-    with pytest.raises(er.LimitError):
+    with pytest.raises(KeyboardInterrupt):
         go(client, items)
     fake = Fake()
     _, client = start(tmp_path / "l", fake, items)
@@ -371,3 +387,51 @@ def test_swapped_inputs_are_rejected(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="another ID"):
         er.run(items, swapped, PREDICATES, client, CONFIGS, SETTINGS)
     assert fake.seen == []
+
+
+@pytest.mark.parametrize(
+    "raised",
+    [
+        {"max_total_tokens": 100_007},
+        {"max_requests": 101},
+        {"max_seconds": 61},
+        {"quota_remaining": "none"},
+        {"past_bound": -1},
+        {"max_stage_tokens": {"A": 100_001}},
+    ],
+)
+def test_ceilings_cannot_be_raised_on_resume(tmp_path: Path, raised: dict[str, Any]) -> None:
+    items = er.schedule("eval", IDS, 1, 0)
+    _, client = start(tmp_path / "l", Fake(), items)
+    go(client, items)
+    start(tmp_path / "l", Fake(), items, max_requests=50)
+    with pytest.raises(er.LimitError, match="resume"):
+        start(tmp_path / "l", Fake(), items, **raised)
+
+
+@pytest.mark.parametrize("mutation", ["swap", "running", "request"])
+def test_reload_rejects_altered_results(tmp_path: Path, mutation: str) -> None:
+    items = er.schedule("eval", ["s1"], 2, 0)
+    _, client = start(tmp_path / "l", Fake(), items)
+    go(client, items)
+    rows = [json.loads(x) for x in (tmp_path / "l").read_text().splitlines()]
+    c = [r for r in rows if r["type"] == "result" and r["item"][1] == "C"]
+    if mutation == "swap":
+        c[0]["item"], c[1]["item"] = c[1]["item"], c[0]["item"]
+    elif mutation == "running":
+        c[0]["result"]["status"] = "running"
+    else:
+        c[0]["requests"] = []
+    (tmp_path / "l").write_text("".join(json.dumps(r) + "\n" for r in rows))
+    with pytest.raises(ValueError):
+        start(tmp_path / "l", Fake(), items)
+
+
+def test_no_quota_is_explicit_and_zero_usage_is_unknown(tmp_path: Path) -> None:
+    answer = reply('{"triples": []}')
+    answer.usage.prompt_tokens = answer.usage.completion_tokens = 0
+    items = [er.Item("eval", "A", 1, "s1")]
+    ledger, client = start(tmp_path / "l", Fake(lambda k: answer), items, quota_remaining="none")
+    go(client, items)
+    assert ledger.totals()["unknown_usage"] == 1
+    assert ledger.charged() == ledger.sent[1]["reserved"]

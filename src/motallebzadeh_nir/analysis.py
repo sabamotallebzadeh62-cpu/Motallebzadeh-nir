@@ -45,13 +45,19 @@ def sentence_f1(case_files: Iterable[Path]) -> dict[str, float]:
 def item_tokens(ledger: Ledger, item: Item) -> int | None:
     """Input plus output of every attempt; None if any count is missing. C includes its A."""
     wanted = [item, item._replace(method="A")] if item.method == "C" else [item]
+    if item.method == "C":
+        a = ledger.results.get(wanted[1])
+        if a is None or (a["result"]["triples"] and not ledger.requests_of(item)):
+            return None  # zero verifier calls are only real when A had no candidate
+    elif not ledger.requests_of(item):
+        return None
+    if not ledger.requests_of(wanted[-1]):
+        return None
     total = 0
-    for number, sent in ledger.sent.items():
-        if Item(*sent["item"]) not in wanted:
-            continue
+    for number in [n for i in wanted for n in ledger.requests_of(i)]:
         reply = ledger.replies.get(number, {})
         tin, tout = reply.get("input_tokens"), reply.get("output_tokens")
-        if tin is None or tout is None:
+        if tin is None or tout is None or tin < 0 or tout < 0 or tin == tout == 0:
             return None
         total += tin + tout
     return total
@@ -84,7 +90,14 @@ def compare(
     for key in keys:
         if set(f1.get(key, {})) != set(ids) or set(tokens.get(key, {})) != set(ids):
             raise ValueError(f"missing or extra IDs or repeat: {key}")
-    known = all(tokens[key][i] is not None for key in keys for i in ids)
+
+    def valid(key: Key, i: str) -> bool:
+        value = tokens[key][i]
+        if value is None or not 0 <= value < float("inf"):
+            return False
+        return value > 0 or key[0] != "C"
+
+    known = all(valid(key, i) for key in keys for i in ids)
 
     def per_sentence(i: str) -> tuple[float, float, float]:
         delta = sum(f1["C", r][i] - f1["B", r][i] for r in repeats) / len(repeats)
@@ -110,10 +123,13 @@ def compare(
     estimate, rho = statistic(pools)
     rng = random.Random(seed)
     samples = [statistic([rng.choices(p, k=len(p)) for p in pools]) for _ in range(draws)]
-    low, high = (_percentile([s[0] for s in samples], q) for q in (0.025, 0.975))
+    low, high = (_exact(_percentile([s[0] for s in samples], q)) for q in (0.025, 0.975))
+    estimate = _exact(estimate)
     result: dict[str, Any] = {
         "delta_c_minus_b": estimate,
         "interval": (low, high),
+        "delta_b_minus_c": -estimate,
+        "interval_b_minus_c": (-high, -low),
         "decision": decide(estimate, low, high),
         "gain_of_margin_shown": low >= MARGIN,
         "rho": None,
@@ -121,13 +137,18 @@ def compare(
         "b_meets_49": None,  # unknown cost: no cost verdict
     }
     if known:
-        bounds = tuple(_percentile([s[1] for s in samples], q) for q in (0.025, 0.975))
+        bounds = tuple(_exact(_percentile([s[1] for s in samples], q)) for q in (0.025, 0.975))
         result |= {
             "rho": rho,
             "rho_interval": bounds,
             "b_meets_49": high < MARGIN and bounds[1] < 1,
         }
     return result
+
+
+def _exact(value: float) -> float:
+    """Tie policy: values are compared after rounding to 9 decimals (removes float noise only)."""
+    return round(value, 9)
 
 
 def decide(estimate: float, low: float, high: float) -> str:
