@@ -64,6 +64,19 @@ NOTES = {
 }
 
 
+# Accepted by the author from AI suggestions; not an independent judgment.
+ACCEPTED = {
+    "ont_11_meanoftransportation_test_64": "C correct; gold differs in direction and relation.",
+    "ont_3_airport_test_34": "Facts correct; location split into three parts (format).",
+    "ont_4_building_test_61": "C empty after truncation; true facts lost.",
+    "ont_5_athlete_test_23": "Debatable removal: text only says he also played with the Rams.",
+    "ont_11_meanoftransportation_test_32": "'builder location Helsinki' is malformed; kept by C.",
+    "ont_3_airport_test_66": "Acceptable; airport location is inferred from 'has an airport'.",
+    "ont_11_meanoftransportation_test_30": "Matches text; gold differs in relation and spelling.",
+    "ont_3_airport_test_17": "Removal of VIAG likely wrong: the text states the identifier.",
+}
+
+
 def main() -> None:
     data = load(Path("configs/data-manifest.json"), Path("data/raw/Text2KGBench"))
     lines = Path("results/eval-live/full/predictions.jsonl").read_text().splitlines()
@@ -123,7 +136,7 @@ def main() -> None:
                 "evidence": evidence,
                 "statuses": " ".join(f"{m}={cell[m, key]['status']}" for m in "ABCD"),
                 "verifier_decision": decision,
-                "own_judgment": "",
+                "own_judgment": f"AI-suggested, accepted by author: {ACCEPTED[key]}",
                 "suggested_category": category,
                 "suggested_reason": reason,
                 "discarded_by_official_filter": "; ".join(

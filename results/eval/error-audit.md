@@ -4,8 +4,8 @@ Repeat 1, original names, saved outputs only. Eligible: C changed A, or a method
 `failed`. 8 sentences are eligible and all 8 are inspected (fewer than 20), seed 2027.
 One KGGen row with status `valid_empty` is not counted as a failure.
 
-Judgments in the CSV are AI suggestions made with gold visible. `own_judgment` is for the
-author, who should read the source (`error_audit.py --show`) before the suggestions.
+Judgments in the CSV are AI suggestions (Claude) made with gold visible. `own_judgment`
+records the suggestions the author accepted; these are not independent judgments.
 
 ## Observations (suggested)
 
