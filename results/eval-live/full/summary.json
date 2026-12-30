@@ -1,0 +1,19 @@
+{
+  "mode": "full",
+  "protocol_hash": "991b1ef6e0aa10c7",
+  "rows": {
+    "A": 300,
+    "B": 300,
+    "C": 300,
+    "D": 100
+  },
+  "usage": {
+    "requests": 2770,
+    "input_tokens": 1135537,
+    "output_tokens": 1344615,
+    "unknown_usage": 2
+  },
+  "passed": true,
+  "problems": [],
+  "code": "f699ea841af3e87c"
+}
