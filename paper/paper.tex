@@ -1,0 +1,261 @@
+\documentclass[11pt]{article}
+\usepackage[preprint]{acl}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{times,latexsym,booktabs,amsmath,microtype,url,tabularx,tikz,pgfplots,fancyvrb}
+\usetikzlibrary{positioning,arrows.meta}
+\pgfplotsset{compat=1.16}
+\title{Does a Separate Verification Call Help? One-Prompt versus\\Extract-then-Verify Triple Extraction on Text2KGBench}
+\author{Saba Motallebzadeh \\ Faculty of Artificial Intelligence Technologies, ITMO University \\ Supervisor: Aleksandr S. Voskresenskii}
+\begin{document}
+\maketitle
+\begin{abstract}
+We compare two ways of applying the same evidence rules in LLM-based triple extraction: inside one extraction prompt (B), or as a second call that filters the triples of a plain extractor (C). On 100 held-out sentences of Text2KGBench DBpedia-WebNLG, with one model and three repeats, C reaches 39.1 F1 and B 36.4, a difference of 2.7 points (95\% interval 0.3 to 5.2). C does not improve on the unfiltered extractor (39.3): the verifier removes only 9 of the 913 triples it checks. Part of the gap to B comes from truncated B outputs; without the affected pairs it is 1.7 points (post hoc). We therefore find no evidence that adding the verification call raises F1 over plain extraction in this setting.
+\end{abstract}
+
+\section{Introduction}
+Language models are used to build knowledge graphs from text, and several pipelines add a step that checks the extracted triples. Such a step costs tokens. It is often compared with a pipeline without it, but the same checking rules could also be written into the extraction prompt. We ask: on the same sentences and model checkpoint, how do one-prompt extraction with evidence rules and extraction followed by batched verification compare in F1 on Text2KGBench \citep{text2kgbench}, and what do they cost in tokens? The intended use is building a knowledge graph from short factual sentences against a fixed ontology. Here the trade-off means the change in F1 (quality) set against the change in total input and output tokens (cost), counting repairs and retries.
+
+The question matters in practice. A verification step is easy to add to a pipeline and intuitively attractive: a second reading of the source text should catch statements that the extractor invented. But the step is paid for on every input, and its value depends on two things that are rarely reported together: how often it changes the output, and whether the change is correct. A comparison only against a pipeline with no checking rules at all cannot tell whether the benefit comes from the extra call or from the rules themselves.
+
+We therefore ask three questions.
+\textbf{RQ1:} Does extraction followed by verification (C) reach a higher F1 than one prompt that carries the same evidence rules (B)?
+\textbf{RQ2:} How much does the verifier change the output of the extractor it filters (A), and are the changes correct?
+\textbf{RQ3:} What do the workflows cost in tokens?
+
+Our contribution is empirical and limited: (i) a paired evaluation with three repeats on held-out sentences and a decision rule written before the run; (ii) token accounting that includes retries and keeps unknown usage explicit; (iii) a case-level analysis of every rejection made by the verifier. We propose no new method, and the B--C comparison does not isolate the effect of a second call.
+
+\section{Related Work}
+\paragraph{Staged and multi-agent construction.} KGGen \citep{kggen} first extracts entities and triples from plain text, then aggregates the graphs and clusters entities and relations that refer to the same thing. Its evaluation targets how much information the graph retains, measured with language-model judges. KARMA \citep{karma} assigns reading, extraction, schema alignment, conflict resolution and evaluation to separate agents and applies them to scientific articles. Both show that decomposed pipelines are an active design direction, but their tasks, metrics and token reporting differ from ours, so their numbers are not comparable with those below.
+
+\paragraph{Verification of generated triples.} PiVe \citep{pive} trains a verifier on perturbed graphs; the verifier predicts missing triples, which are fed back to the language model or added offline. Its aim is to recover omissions, whereas our verifier can only delete. GraphJudge \citep{graphjudge} asks a fine-tuned judge to accept or reject each candidate triple and reports ablations without fine-tuning and without the judge. \citet{tiwari} generate candidates with several ontology-aware prompts and filter them with a rule-based validator that needs no further model calls; they also evaluate on Text2KGBench.
+
+\paragraph{Benchmarks.} Text2KGBench \citep{text2kgbench} gives a sentence, an ontology and reference triples, and scores extraction quality together with ontology conformance and hallucination measures. We use its DBpedia-WebNLG part and its scorer without modification.
+
+\paragraph{Position of this work.} Checking triples is therefore not new, with or without fine-tuning. What we looked for and did not find, in a limited reading, is a comparison of a prompt-only verifier with a single call carrying the same evidence rules, with token use and repeated runs reported. This is not a priority claim.
+
+\section{Method}
+All methods use the checkpoint \texttt{iairlab/qwen3.8-27b}, temperature 0.2, at most 4,096 output tokens per request, one format repair and at most two transport retries.
+
+\textbf{A (extractor).} One call returns triples with a short evidence quote. The prompt lists the relations of the sentence's ontology.
+
+\textbf{B (one prompt).} One call that finds candidates, judges them by the evidence rules and returns only supported triples. It also sees the relation list.
+
+\textbf{C (extract, then verify).} The saved triples of A, from the same repeat, are sent to a verifier in batches of at most 10. It labels each triple \emph{supported}, \emph{unsupported} or \emph{uncertain}; only supported triples with an exact source quote are kept. The verifier does not see the relation list and cannot add triples. B and C share one definition of the evidence rules.
+
+\textbf{D (KGGen).} KGGen 0.4.0 with clustering, without the ontology, run once as an external reference.
+
+\paragraph{Controls.} The first control (C$-$A) compares C with the unfiltered output of A on the same candidates, so it measures what the filter changes. The second (C$-$B) compares C with a single call that carries the same evidence rules; it compares complete workflows, not the second call alone. D is not a control. Unlike A--C, KGGen does not see the ontology, uses its own relation names and clustering, makes many requests per sentence and was run only once.
+
+\begin{figure}[t]
+\centering\small
+\begin{tikzpicture}[node distance=4mm and 3mm, box/.style={draw, rounded corners, align=center, minimum height=7mm, inner sep=3pt}, ->, >={Stealth}]
+\node[box] (t) {sentence +\\ontology};
+\node[box, right=of t] (a) {A: extract};
+\node[box, right=of a] (v) {verify\\($\leq$10)};
+\node[box, below=of a] (b) {B: extract and\\judge in one call};
+\draw (t) -- (a); \draw (a) -- node[above]{} (v); \draw (t) |- (b);
+\node[right=of v] (c) {C};
+\draw (v) -- (c);
+\node[below=of t, yshift=-9mm] (n) {};
+\draw[dashed] (t.north) -- ++(0,4mm) -| node[pos=0.25, above]{source text} (v.north);
+\end{tikzpicture}
+\caption{The three compared workflows. C reuses the saved output of A from the same repeat.}
+\label{fig:flow}
+\end{figure}
+
+\paragraph{Evidence rules.} The verifier and the one-prompt control receive the same definition. A triple is judged using only the source text: \emph{supported} if the text clearly states the fact, \emph{unsupported} if the text contradicts it or does not state it, and \emph{uncertain} if the text is ambiguous or insufficient. A supported triple needs a non-empty quote copied from the text; the quote is checked in code after whitespace normalisation. The full prompts are given in Appendix~\ref{app:prompts}.
+
+\paragraph{Failures.} A malformed answer gets one format repair. Connection, rate-limit and server errors are retried at most twice. An answer cut off at the output limit is recorded as a failure, not silently parsed. Completed calls are saved before the next one is sent, so an interrupted run resumes without repeating finished requests.
+
+\section{Experimental Setup}
+\paragraph{Data.} We use five DBpedia-WebNLG ontologies (airport, building, athlete, means of transportation, celestial body), 20 test sentences each, in 40 approximate source groups. The test sentences are random within each ontology, excluding those that share a subject entity with a development sentence. The reference graphs contain 299 triples. Prompts were developed on 30 separate training sentences, which are never pooled with the test set.
+
+\paragraph{Scoring.} The primary measure is F1 of the unmodified Text2KGBench scorer on raw relation names, recomputed per sentence without rounding, averaged within ontologies and then equally over ontologies and repeats. Secondary measures are strict matching over all predicted triples, and scores after mapping relation names to schema relations. Failed and truncated sentences stay in the denominator as empty predictions.
+
+\paragraph{Statistics.} A paired bootstrap resamples source groups within each ontology (10,000 draws, seed 42). The decision rule was fixed before the run: C is \emph{promising} if C$-$B is at least 2 points and the lower bound is above 0; \emph{below target} if the upper bound is below 2; otherwise \emph{inconclusive}. Showing a gain of at least 2 points would need a lower bound of 2 or more. A small pilot on development sentences checked the live pipeline before the full run. Each repeat used its own seed (17, 29, 43); we did not verify that the serving system honours seeds.
+
+\paragraph{Reproducibility.} The dataset commit, sentence identifiers, file hashes, prompts and configuration are fixed in the repository. Live requests were allowed only outside working hours in the gateway's time zone. Every request is logged with its token usage, including retries.
+
+\section{Results}
+\subsection{Extraction quality}
+\begin{table}[t]
+\centering\small
+\begin{tabular}{@{}lccc@{}}
+\toprule
+Method & Official F1 & Strict F1 & Mapped F1 \\
+\midrule
+A extractor & 39.3 & 37.1 & 39.3 \\
+B one prompt & 36.4 & 34.7 & 36.4 \\
+C extract+verify & 39.1 & 36.9 & 39.1 \\
+D KGGen & 0.0 & 0.8 & 9.0 \\
+\bottomrule
+\end{tabular}
+\caption{Held-out results in percent. A--C: mean of three repeats; D: one run. Mapped F1 is from the official scorer. Some mapping aliases come from development outputs.}
+\label{tab:main}
+\end{table}
+
+\begin{table}[t]
+\centering\small
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+Ontology & A & B & C & B truncated \\
+\midrule
+Airport & 47.7 & 45.0 & 48.2 & 2 \\
+Building & 48.8 & 41.5 & 48.5 & 7 \\
+Athlete & 42.3 & 41.0 & 41.0 & 0 \\
+Transportation & 28.4 & 25.8 & 28.4 & 5 \\
+Celestial body & 29.2 & 28.6 & 29.2 & 1 \\
+\bottomrule
+\end{tabular}
+\caption{Official F1 by ontology (three repeats). The last column counts truncated B rows out of 60.}
+\label{tab:onto}
+\end{table}
+
+Table~\ref{tab:main} gives the scores. C$-$B is $+2.7$ points (95\% interval 0.3 to 5.2), so the result is \emph{promising} under the rule, but a gain of at least 2 points is not shown. Mapping relation names does not change A--C.
+
+\begin{table}[t]
+\centering\small\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+Repeat & A (P/R/F1) & B (P/R/F1) & C (P/R/F1) \\
+\midrule
+1 & 45/38/40 & 39/32/34 & 45/38/40 \\
+2 & 44/38/40 & 41/36/37 & 44/37/40 \\
+3 & 42/36/38 & 42/36/38 & 42/36/38 \\
+\bottomrule
+\end{tabular}
+\caption{Official precision, recall and F1 per repeat, in percent, as reported by the scorer (rounded).}
+\label{tab:rep}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}
+\begin{axis}[width=\columnwidth, height=48mm, ybar, bar width=4.5pt, ymin=0, ymax=60, ylabel={F1 (\%)}, symbolic x coords={Airport,Building,Athlete,Transport,Celestial}, xtick=data, tick label style={font=\scriptsize}, label style={font=\small}, legend style={font=\scriptsize, at={(0.5,1.03)}, anchor=south, legend columns=3}, enlarge x limits=0.12]
+\addplot coordinates {(Airport,47.7) (Building,48.8) (Athlete,42.3) (Transport,28.4) (Celestial,29.2)};
+\addplot coordinates {(Airport,45.0) (Building,41.5) (Athlete,41.0) (Transport,25.8) (Celestial,28.6)};
+\addplot coordinates {(Airport,48.2) (Building,48.5) (Athlete,41.0) (Transport,28.4) (Celestial,29.2)};
+\legend{A,B,C}
+\end{axis}
+\end{tikzpicture}
+\caption{Official F1 by ontology, mean of three repeats.}
+\label{fig:onto}
+\end{figure}
+
+The spread between repeats (Table~\ref{tab:rep}) is of the same order as the differences between methods: B ranges from 34 to 38 F1 and A from 38 to 40. A single run could have suggested either a large gap or none. Figure~\ref{fig:onto} shows that B is lowest in all five ontologies (tied with C on athlete); the largest gap is on buildings, which also has the most truncated B rows.
+
+Averaged over repeats, C scores higher than B on 21 sentences, lower on 7 and equally on 72. Against A, C is higher on 2, lower on 2 and equal on 96.
+
+\subsection{What the verifier changes}
+C is not better than A: C$-$A is $-0.2$ points (interval $-0.6$ to 0.2; post hoc). The verifier removed 9 of the 913 A triples it checked over three repeats (three further triples were lost in one truncated verification call and are not counted as rejections). Six of the 9 removals are in the reference.
+
+These 9 removals concern only four distinct facts (Table~\ref{tab:rej}). In the airport case the text gives a ``location identifier'' while the relation asserts an ICAO code, which the sentence does not say. In the leader case the reversed pair is a doubtful reading of ``an Ethiopian leader''. In the athlete case the relation says \emph{former} team, while the text only says the player ``has also played with'' the team; the reference graph nevertheless contains this triple, so the strict reading costs recall. The reference also contains the VIAG triple; it writes the value in quotation marks, so surface matching would not credit it. The fourth is a museum wrongly extracted as the location of a building complex.
+
+\begin{table}[t]
+\centering\small\setlength{\tabcolsep}{3pt}
+\begin{tabularx}{\columnwidth}{@{}Xcc@{}}
+\toprule
+Rejected triple (subject, relation, object) & Times & Gold \\
+\midrule
+Agra Airport, icaoLocationIdentifier, VIAG & 3 & yes \\
+Akeem Ayers, formerTeam, Los Angeles Rams & 3 & yes \\
+Mulatu Teshome, leader, Ethiopia & 2 & no \\
+Asilomar Conference Grounds, location, Riverside Art Museum & 1 & no \\
+\bottomrule
+\end{tabularx}
+\caption{All real rejections over three repeats. \emph{Gold} marks a triple that is in the reference, ignoring quotation marks.}
+\label{tab:rej}
+\end{table}
+
+Each removal can be explained by a strict reading of the text, but two of the four rejected facts are in the reference, and there are too few removals to move the average. This does not show that the remaining triples are all correct: A's strict precision is only 37\%. Many errors against the reference are of kinds that a support check cannot see, such as a relation or value format that differs from the annotation.
+
+\subsection{Truncation in the one-prompt control}
+B reached the output limit in 15 of 300 rows, C in one. If the 285 sentence--repeat pairs without a failed B or C row are compared, C$-$B is $+1.7$ points. This analysis was chosen after seeing the results and the retained subset is not random, so it only indicates how much truncation may matter.
+
+The 15 truncated rows come from 11 distinct sentences. These sentences are not longer than average (119 against 118 characters), so long inputs do not explain the failures. B's outputs are longer in general: the median output is 902 tokens for B, 508 for A and 586 for a verification call, and the 90th percentile is 3,246 tokens for B against 912 for A. A one-prompt design that asks the model to find and judge candidates in the same call therefore runs closer to a fixed output limit.
+
+\subsection{KGGen reference}
+KGGen scores near zero with its own relation names, which are not those of the ontology. It has no access to the schema, so this is not a like-for-like comparison. For example, for a sentence about Afonso Pena airport it returns \emph{is located in} and \emph{is operated by}, where the ontology has \emph{location} and \emph{operatingOrganisation}; it does not return the elevation triple that A extracts. Over 100 sentences it produced 336 triples, 64 of them with the relation \emph{is located in}. Mapping names to the schema raises its F1 to 9.0, which remains far below the schema-aware methods.
+
+\subsection{Token cost} Table~\ref{tab:tok} counts every attempt. Two B requests returned no usage, so B's total is a lower bound and the planned cost ratio is not reported. On known tokens, C uses 2.2 times the tokens of A without a gain in F1.
+
+\begin{table}[t]
+\centering\small
+\setlength{\tabcolsep}{4pt}\begin{tabular}{@{}lrrrr@{}}
+\toprule
+Method & Requests & Input & Output & Total \\
+\midrule
+A & 300 & 91,800 & 176,014 & 267,814 \\
+B & 302 & $\geq$126,300 & $\geq$395,509 & $\geq$521,809 \\
+C (with A) & 600 & 193,292 & 406,681 & 599,973 \\
+D & 1,868 & 815,945 & 542,425 & 1,358,370 \\
+\bottomrule
+\end{tabular}
+\caption{Tokens over all repeats (D: one run). C is charged the A calls it reuses.}
+\label{tab:tok}
+\end{table}
+
+KGGen needed 1,868 requests for 100 sentences, about 19 per sentence, mostly because of iterative clustering. Clustering is designed to merge entities and relations across a corpus; applied to single short sentences it has little to merge. This cost should not be read as KGGen's cost on the long documents it was built for.
+
+\section{Discussion}
+\paragraph{Answer to RQ1.} C scored higher than B under the rule fixed in advance. The evidence is weaker than the point estimate suggests: the lower bound is only 0.3 points, the estimate is sensitive to truncation, and B and C differ in more than the number of calls.
+
+\paragraph{Answer to RQ2.} The verifier accepted almost everything. Two explanations are compatible with our data. First, on short sentences an extractor that must already quote its evidence rarely produces statements without textual support, so there is little to remove. Second, a verifier from the same model may share the extractor's readings and accept its mistakes. We did not measure which of the two dominates; doing so needs human labels of support for the accepted triples.
+
+\paragraph{Answer to RQ3.} C costs A plus one or more verification calls, 2.2 times the tokens of A, with no gain over A. Its known token total is higher than B's, but B's total is incomplete, so we give no cost verdict between them.
+
+\paragraph{Practical implication.} Before paying for a verification step, measure its rejection rate on development data. A verifier that removes about 1\% of triples cannot change F1 much, whatever its accuracy.
+
+\section{Limitations}
+The study uses one model, one dataset, short sentences and 100 test items. Gold annotations are incomplete, and source groups are approximated. B and C differ in candidate generation, access to the relation list, batching and output format, so their difference cannot be attributed to one component. The truncation rate of B depends on the chosen output limit. Some relation-mapping aliases were taken from development outputs.
+
+The official scorer and our strict measure compare surface forms, so a triple that is true according to the text can count as wrong when its relation, direction or value format differs from the annotation. The bootstrap intervals reflect sampling of sentence groups, not variation between models or datasets. The KGGen reference was run once and without the schema. The C--A comparison and the truncation analysis were chosen after seeing the results.
+
+\section{Conclusion}
+Extraction followed by verification scored higher than a single prompt with the same rules, but not higher than plain extraction, because the verifier rarely rejected anything. Before adding such a step, it is worth checking how often it changes the output. Useful follow-ups are a larger output limit for B and a measurement of which unsupported triples the verifier misses.
+
+\section*{Code and Use of AI Assistance}
+Code, predictions and token logs are in the project repository (\url{https://github.com/sabamotallebzadeh62-cpu/Motallebzadeh-nir}, commit f3c66d9). An AI assistant (Claude) was used to write code, analyse results and draft this text. The author is responsible for the content.
+
+\bibliography{refs}
+\clearpage\onecolumn\appendix
+\section{Prompts}\label{app:prompts}
+The relation list of the ontology is added to the prompts of A and B at run time.
+\paragraph{A, extractor.}
+\begin{Verbatim}[fontsize=\scriptsize,frame=single]
+You extract knowledge-graph triples from the text you are given.
+Reply with only a JSON object of this form:
+{"triples": [{"subject": "...", "predicate": "...", "object": "...", "evidence": "..."}]}
+Use only facts stated in the text. "evidence" is a short quote from the text.
+If the text states no facts, reply with {"triples": []}.
+\end{Verbatim}
+\paragraph{B, one prompt. The placeholder is replaced by the evidence rules below.}
+\begin{Verbatim}[fontsize=\scriptsize,frame=single]
+You extract knowledge-graph triples from the text you are given, and you check them before
+  answering.
+First find the candidate triples that the text states.
+Then judge every candidate before answering.
+{evidence_rules}
+Reply with only a JSON object of this form, containing only the supported triples:
+{"triples": [{"subject": "...", "predicate": "...", "object": "...", "evidence": "..."}]}
+"evidence" is the quote for that triple.
+Do not output unsupported or uncertain triples. Do not rename relations, merge entities or
+  add facts.
+If no triple is supported, reply with {"triples": []}.
+\end{Verbatim}
+\paragraph{C, verifier.}
+\begin{Verbatim}[fontsize=\scriptsize,frame=single]
+You check facts extracted from a text. You get the source text and a numbered list of
+  triples (subject, predicate, object).
+Judge each triple using ONLY the source text, never your own knowledge:
+- supported: the text clearly states the fact.
+- unsupported: the text contradicts the fact or does not state it.
+- uncertain: the text is ambiguous or gives insufficient evidence.
+A supported triple needs evidence: a nonempty quote copied exactly from the source text.
+Reply with only valid JSON of the form {"decisions": [{"id": "...", "decision":
+  "supported|unsupported|uncertain", "evidence": "exact quote or null"}]} with exactly one
+  entry for every id you were given and no other ids.
+\end{Verbatim}
+
+\end{document}
