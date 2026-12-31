@@ -123,6 +123,7 @@ def filtering(original: dict, data, ontology: dict, work: Path) -> list[dict]:
 
 
 def main() -> None:
+    plt.rcParams.update({"axes.spines.top": False, "axes.spines.right": False})
     nltk.download("punkt_tab", quiet=True)  # tokenizer data used by the upstream scorer
     OUT.mkdir(parents=True, exist_ok=True)
     data = load(Path("configs/data-manifest.json"), REPO)
@@ -322,7 +323,7 @@ def main() -> None:
     effect = filtering(original, data, ontology, Path("data/rebuild/original"))
     save("filtering-effect.csv", effect)
 
-    colors = {"A": "#d9548c", "B": "#8a1c4a", "C": "#f08cb4", "D": "#555555"}
+    colors = {"A": "#0072b2", "B": "#d55e00", "C": "#009e73", "D": "#666666"}
     fig, (left, right) = plt.subplots(1, 2, figsize=(8, 3.4))
     for row in table_rows:
         marker = ">" if row["unknown_usage_requests"] else "o"
@@ -355,12 +356,12 @@ def main() -> None:
     fig, ax = plt.subplots(figsize=(7, 3.4))
     names = [r["ontology"].split("_", 2)[2] for r in effect]
     parts = [
-        ("kept_matched", "kept, matches reference", "#8a1c4a"),
-        ("kept_unmatched", "kept, not matched", "#f2b8cf"),
-        ("dropped_matched", "dropped, matches reference", "#111111"),
-        ("dropped_unmatched", "dropped, not matched", "#999999"),
-        ("lost_to_failure_matched", "lost to failed call, matches reference", "#e0a100"),
-        ("lost_to_failure_unmatched", "lost to failed call, not matched", "#f5da8a"),
+        ("kept_matched", "kept, matches reference", "#1f4e79"),
+        ("kept_unmatched", "kept, not matched", "#a6c8e4"),
+        ("dropped_matched", "dropped, matches reference", "#d55e00"),
+        ("dropped_unmatched", "dropped, not matched", "#f4b183"),
+        ("lost_to_failure_matched", "lost to failed call, matches reference", "#666666"),
+        ("lost_to_failure_unmatched", "lost to failed call, not matched", "#cccccc"),
     ]
     bottom = [0] * len(effect)
     for key, label, color in parts:
@@ -387,7 +388,7 @@ def main() -> None:
     fig, ax = plt.subplots(figsize=(6, 3.2))
     labels = [r["ontology"].split("_", 2)[2] for r in onto_rows]
     for offset, (method, color) in enumerate(
-        zip("ABC", ["#f2a7c3", "#d9548c", "#8a1c4a"], strict=True)
+        zip("ABC", ["#a6c8e4", "#4a89bd", "#1f4e79"], strict=True)
     ):
         ax.bar(
             [k + 0.27 * offset for k in range(5)],
