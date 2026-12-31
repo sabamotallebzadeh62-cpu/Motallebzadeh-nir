@@ -1,0 +1,44 @@
+{
+  "C_minus_B": {
+    "delta_c_minus_b": 2.703968254,
+    "interval": [
+      0.320526687,
+      5.225951315
+    ],
+    "delta_b_minus_c": -2.703968254,
+    "interval_b_minus_c": [
+      -5.225951315,
+      -0.320526687
+    ],
+    "decision": "promising",
+    "gain_of_margin_shown": false,
+    "rho": null,
+    "rho_interval": null,
+    "b_meets_49": null
+  },
+  "C_minus_A_post_hoc": {
+    "delta_c_minus_b": -0.222222222,
+    "interval": [
+      -0.624206119,
+      0.246924316
+    ],
+    "delta_b_minus_c": 0.222222222,
+    "interval_b_minus_c": [
+      -0.246924316,
+      0.624206119
+    ],
+    "decision": "below target",
+    "gain_of_margin_shown": false,
+    "rho": null,
+    "rho_interval": null,
+    "b_meets_49": null
+  },
+  "C_minus_B_without_failed_pairs_post_hoc": {
+    "pairs": 285,
+    "delta": 1.7
+  },
+  "verifier": {
+    "checked": 913,
+    "removed": 9
+  }
+}

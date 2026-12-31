@@ -88,7 +88,7 @@ Method & Official F1 & Strict F1 & Mapped F1 \\
 A extractor & 39.3 & 37.1 & 39.3 \\
 B one prompt & 36.4 & 34.7 & 36.4 \\
 C extract+verify & 39.1 & 36.9 & 39.1 \\
-D KGGen & 0.0 & 0.8 & 9.0 \\
+D KGGen & 0.3 & 0.8 & 9.2 \\
 \bottomrule
 \end{tabular}
 \caption{Held-out results in percent. A--C: mean of three repeats; D: one run. Mapped F1 is from the official scorer. Some mapping aliases come from development outputs.}
@@ -176,7 +176,7 @@ B reached the output limit in 15 of 300 rows, C in one. If the 285 sentence--rep
 The 15 truncated rows come from 11 distinct sentences. These sentences are not longer than average (119 against 118 characters), so long inputs do not explain the failures. B's outputs are longer in general: the median output is 902 tokens for B, 508 for A and 586 for a verification call, and the 90th percentile is 3,246 tokens for B against 912 for A. A one-prompt design that asks the model to find and judge candidates in the same call therefore runs closer to a fixed output limit.
 
 \subsection{KGGen reference}
-KGGen scores near zero with its own relation names, which are not those of the ontology. It has no access to the schema, so this is not a like-for-like comparison. For example, for a sentence about Afonso Pena airport it returns \emph{is located in} and \emph{is operated by}, where the ontology has \emph{location} and \emph{operatingOrganisation}; it does not return the elevation triple that A extracts. Over 100 sentences it produced 336 triples, 64 of them with the relation \emph{is located in}. Mapping names to the schema raises its F1 to 9.0, which remains far below the schema-aware methods.
+KGGen scores near zero with its own relation names, which are not those of the ontology. It has no access to the schema, so this is not a like-for-like comparison. For example, for a sentence about Afonso Pena airport it returns \emph{is located in} and \emph{is operated by}, where the ontology has \emph{location} and \emph{operatingOrganisation}; it does not return the elevation triple that A extracts. Over 100 sentences it produced 336 triples, 64 of them with the relation \emph{is located in}. Mapping names to the schema raises its F1 to 9.2, which remains far below the schema-aware methods.
 
 \subsection{Token cost} Table~\ref{tab:tok} counts every attempt. Two B requests returned no usage, so B's total is a lower bound and the planned cost ratio is not reported. On known tokens, C uses 2.2 times the tokens of A without a gain in F1.
 
