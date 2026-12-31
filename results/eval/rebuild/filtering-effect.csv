@@ -1,0 +1,6 @@
+ontology,kept_matched,kept_unmatched,dropped_matched,dropped_unmatched,lost_to_failure_matched,lost_to_failure_unmatched,precision_change_points,recall_change_points
+ont_11_meanoftransportation,51,140,0,0,0,0,0.0,0.0
+ont_3_airport,89,91,3,0,0,0,2.22,0.0
+ont_4_building,88,84,0,3,1,2,0.0,-0.56
+ont_5_athlete,86,96,3,0,0,0,-0.83,-1.67
+ont_8_celestialbody,53,126,0,0,0,0,0.0,0.0

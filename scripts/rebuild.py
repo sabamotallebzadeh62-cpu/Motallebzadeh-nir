@@ -9,6 +9,7 @@ Stops with an error if a rebuilt number differs from results/eval-live/full/repo
 
 import csv
 import json
+import random
 import sys
 from collections import defaultdict
 from pathlib import Path
@@ -26,6 +27,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 sys.path.insert(0, str(Path(__file__).parent / "dev"))
 from eval_report import mapped, strict  # noqa: E402
 from eval_score import score  # noqa: E402
+from relation_map import strict_key  # noqa: E402
 
 REPO = Path("data/raw/Text2KGBench")
 RUN = Path("results/eval-live/full")
@@ -38,6 +40,86 @@ def save(name: str, rows: list[dict]) -> None:
         writer = csv.DictWriter(fh, fieldnames=list(rows[0]), lineterminator="\n")
         writer.writeheader()
         writer.writerows(rows)
+
+
+def f1_interval(values: dict, ontology: dict, group: dict) -> tuple[float, float]:
+    """95% interval of one method's macro F1, resampling source groups within ontologies."""
+    pools: dict = defaultdict(lambda: defaultdict(list))
+    for i in sorted(values):
+        pools[ontology[i]][group[i]].append(values[i])
+    strata = [[pools[o][g] for g in sorted(pools[o])] for o in sorted(pools)]
+    rng = random.Random(2027)
+    draws = []
+    for _ in range(10_000):
+        means = []
+        for groups in strata:
+            rows = [v for g in rng.choices(groups, k=len(groups)) for v in g]
+            means.append(sum(rows) / len(rows))
+        draws.append(100 * sum(means) / len(means))
+    draws.sort()
+    return draws[249], draws[9749]
+
+
+def official_pr(work: Path, method: str, repeat: int) -> dict[str, tuple[float, float]]:
+    """Unrounded sentence precision and recall from the scorer's filtered triples."""
+
+    def keys(triples: list) -> set[str]:
+        return {
+            "".join(part.replace("_", "").replace(" ", "").lower() for part in t) for t in triples
+        }
+
+    out = {}
+    for path in (work / f"{method}-{repeat}").glob("cases_*.jsonl"):
+        for line in path.read_text().splitlines():
+            row = json.loads(line)
+            gold, pred = keys(row["gt_triples"]), keys(row["filtered_llm_triples"])
+            hit = len(gold & pred)
+            out[row["id"]] = (hit / len(pred) if pred else 0.0, hit / len(gold))
+    return out
+
+
+def filtering(original: dict, data, ontology: dict, work: Path) -> list[dict]:
+    """A triples kept or dropped by C, split by a match with the reference, per ontology."""
+
+    # Surface match on the three fields; quotation marks around a reference value are ignored.
+    def key(parts: list) -> tuple:
+        return strict_key(*(p.strip('"') for p in parts))
+
+    gold = {
+        r["id"]: {key([t["sub"], t["rel"], t["obj"]]) for t in r["triples"]}
+        for r in data.references
+    }
+    counts: dict = defaultdict(lambda: defaultdict(int))
+    change: dict = defaultdict(list)
+    for r in REPEATS:
+        c_rows = {x["id"]: x for x in original["C", r]}
+        a_pr, c_pr = official_pr(work, "A", r), official_pr(work, "C", r)
+        for x in original["A", r]:
+            i, c = x["id"], c_rows[x["id"]]
+            change[ontology[i]].append((c_pr[i][0] - a_pr[i][0], c_pr[i][1] - a_pr[i][1]))
+            kept = {tuple(t) for t in c["triples"]}
+            for t in {tuple(t) for t in x["triples"]}:
+                state = (
+                    "lost_to_failure"
+                    if c["status"] == "failed"
+                    else "kept"
+                    if t in kept
+                    else "dropped"
+                )
+                match = "matched" if key(list(t)) in gold[i] else "unmatched"
+                counts[ontology[i]][f"{state}_{match}"] += 1
+    states = ("kept", "dropped", "lost_to_failure")
+    return [
+        {"ontology": name}
+        | {f"{s}_{m}": counts[name][f"{s}_{m}"] for s in states for m in ("matched", "unmatched")}
+        | {
+            f"{label}_change_points": round(
+                100 * sum(v[k] for v in change[name]) / len(change[name]), 2
+            )
+            for k, label in enumerate(("precision", "recall"))
+        }
+        for name in sorted(counts)
+    ]
 
 
 def main() -> None:
@@ -207,25 +289,101 @@ def main() -> None:
         + "\n"
     )
 
-    fig, ax = plt.subplots(figsize=(5, 3.4))
-    for row, use in zip(main_rows[:3], token_rows[:3], strict=True):
-        runs = 100 * len(REPEATS)
-        x = (use["known_input"] + use["known_output"]) / runs
-        y = float(row["official_f1_original"])
-        ax.scatter(x, y, color="#a3245c", marker=">" if use["unknown_requests"] else "o")
-        note = " (tokens: lower bound)" if use["unknown_requests"] else ""
-        ax.annotate(
-            f"{row['method']}{note}", (x, y), xytext=(6, 4), textcoords="offset points", fontsize=8
+    summary = json.loads((RUN / "summary.json").read_text())
+    table_rows = []
+    for method in "ABCD":
+        rows = original[method, 1]
+        pr = official_pr(Path("data/rebuild/original"), method, 1)
+        used = [u for u in usage if int(u["repeat"]) == 1 and u["sentence_id"] in ontology]
+        used = [u for u in used if u["method"] == method or (method == "C" and u["method"] == "A")]
+        known = sum(
+            int(u[k]) for u in used for k in ("input_tokens", "output_tokens") if u[k] != "unknown"
         )
-    ax.set(
-        xlabel="known tokens per sentence",
-        ylabel="official F1 (%)",
-        ylim=(35, 41),
-        xlim=(500, 2600),
+        failed_rows = sum(x["status"] == "failed" for x in rows)
+        table_rows.append(
+            {
+                "method": method,
+                "split": "eval",
+                "repeat": 1,
+                "ok_of_n": f"{len(rows) - failed_rows}/{len(rows)}",
+                "precision": round(macro({i: v[0] for i, v in pr.items()}) / 100, 3),
+                "recall": round(macro({i: v[1] for i, v in pr.items()}) / 100, 3),
+                "f1": round(macro(f1["original", method, 1]) / 100, 3),
+                "known_tokens_per_text": round(known / len(rows)),
+                "unknown_usage_requests": sum(
+                    "unknown" in (u["input_tokens"], u["output_tokens"]) for u in used
+                ),
+                "failed": failed_rows,
+                "run_id": summary["code"],
+                "protocol_hash": summary["protocol_hash"],
+            }
+        )
+    save("results-repeat1.csv", table_rows)
+    effect = filtering(original, data, ontology, Path("data/rebuild/original"))
+    save("filtering-effect.csv", effect)
+
+    colors = {"A": "#d9548c", "B": "#8a1c4a", "C": "#f08cb4", "D": "#555555"}
+    fig, (left, right) = plt.subplots(1, 2, figsize=(8, 3.4))
+    for row in table_rows:
+        marker = ">" if row["unknown_usage_requests"] else "o"
+        x, y = row["known_tokens_per_text"], 100 * row["f1"]
+        left.scatter(x, y, color=colors[row["method"]], marker=marker)
+        left.annotate(row["method"], (x, y), xytext=(5, 3), textcoords="offset points")
+    left.set(
+        xscale="log", xlabel="known tokens per text (log)", ylabel="official F1 (%)", ylim=(-3, 46)
     )
+    left.set_title("Repeat 1", fontsize=10)
+    for method, use in zip("ABC", token_rows[:3], strict=True):
+        values = {i: sum(f1["original", method, r][i] for r in REPEATS) / len(REPEATS) for i in ids}
+        x = (use["known_input"] + use["known_output"]) / (len(ids) * len(REPEATS))
+        y, (low, high) = macro(values), f1_interval(values, ontology, group)
+        right.errorbar(
+            x,
+            y,
+            yerr=[[y - low], [high - y]],
+            color=colors[method],
+            capsize=3,
+            marker=">" if use["unknown_requests"] else "o",
+        )
+        right.annotate(method, (x, y), xytext=(5, 3), textcoords="offset points")
+    right.set(xlabel="known tokens per text", xlim=(500, 2500))
+    right.set_title("Mean of three repeats, 95% interval", fontsize=10)
     fig.tight_layout()
     fig.savefig(OUT / "quality-cost.pdf", metadata={"CreationDate": None})
     fig.savefig(OUT / "quality-cost.png", dpi=150)
+
+    fig, ax = plt.subplots(figsize=(7, 3.4))
+    names = [r["ontology"].split("_", 2)[2] for r in effect]
+    parts = [
+        ("kept_matched", "kept, matches reference", "#8a1c4a"),
+        ("kept_unmatched", "kept, not matched", "#f2b8cf"),
+        ("dropped_matched", "dropped, matches reference", "#111111"),
+        ("dropped_unmatched", "dropped, not matched", "#999999"),
+        ("lost_to_failure_matched", "lost to failed call, matches reference", "#e0a100"),
+        ("lost_to_failure_unmatched", "lost to failed call, not matched", "#f5da8a"),
+    ]
+    bottom = [0] * len(effect)
+    for key, label, color in parts:
+        heights = [r[key] for r in effect]
+        ax.bar(names, heights, bottom=bottom, color=color, label=label)
+        bottom = [a + b for a, b in zip(bottom, heights, strict=True)]
+    ax.set(ylabel="A triples (three repeats)", ylim=(0, max(bottom) * 1.45))
+    ax.tick_params(axis="x", labelsize=8)
+    ax.legend(fontsize=7, ncols=2)
+    fig.tight_layout()
+    fig.savefig(OUT / "filtering-effect.pdf", metadata={"CreationDate": None})
+    fig.savefig(OUT / "filtering-effect.png", dpi=150)
+
+    seed2027 = compare(
+        {(m, r): f1["original", m, r] for m in "BC" for r in REPEATS},
+        cost,
+        ontology,
+        group,
+        REPEATS,
+        seed=2027,
+    )
+    (OUT / "seed-2027.json").write_text(json.dumps(seed2027, indent=2) + "\n")
+
     fig, ax = plt.subplots(figsize=(6, 3.2))
     labels = [r["ontology"].split("_", 2)[2] for r in onto_rows]
     for offset, (method, color) in enumerate(

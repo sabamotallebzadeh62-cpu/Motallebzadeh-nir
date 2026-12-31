@@ -1,60 +1,77 @@
-# <Project name>
+# Does a separate verification call help triple extraction?
 
 [Русская версия](README.ru.md)
 
-Semester research project (NIR) started from the [lab template](https://github.com/Industrial-AI-Research-Lab/motallebzadeh-nir-template). Replace this paragraph with the purpose of the project: the question, the data, the expected result.
+Semester research project (NIR), Saba Motallebzadeh, ITMO University. Supervisor: A. S. Voskresenskii.
 
-## Quick start
+The question: on the same sentences and checkpoint, how do one-call extraction with evidence rules
+(B) and extraction followed by batched verification (C) compare in F1 and token cost? A is plain
+extraction, D is KGGen 0.4.0 as an external reference. Data: 100 held-out sentences of
+Text2KGBench DBpedia-WebNLG, three repeats of A, B and C, one run of D.
+
+## Result
+
+| Method | Official F1, % (A-C: mean of 3 repeats) |
+|---|---|
+| A extract | 39.3 |
+| B one call | 36.4 |
+| C extract, then verify | 39.1 |
+| D KGGen, original relation names | 0.3 |
+
+C - B is 2.7 points (95% interval 0.3 to 5.2); a gain of at least 2 points is not shown. C does not
+improve on A. There is no cost verdict: two B requests returned no usage.
+
+Protocol: [docs/evaluation-protocol.md](docs/evaluation-protocol.md). Paper source: [paper/](paper/).
+
+## Setup
+
+Python 3.12 and [uv](https://docs.astral.sh/uv/).
 
 ```bash
-cp .env.example .env          # fill in the keys; .env is ignored
-uv sync                       # installs the package and the dev tools from uv.lock
-uvx pre-commit install        # gitleaks, large files, make check before every commit
-make check                    # ruff, mypy, pytest
-make run                      # one experiment: configs/smoke.yaml -> an MLflow run
-make mlflow                   # MLflow UI over the local mlflow.db
-```
-
-Rename the package once: `make rename NAME=<your_package>`, then `uv lock`.
-
-## Layout
-
-```
-src/<package>/       code that is imported and tested: config.py, pipeline.py, __main__.py
-tests/               smoke test: the pipeline on a tiny input
-configs/             experiment configs (YAML)
-notebooks/           exploration; outputs may stay as a report of a result
-docs/adr/            decision log, one file per decision
-docs/meetings/       meeting records
-docs/reading-log.md  papers read
-data/                ignored; how to fetch the data is described below
-results/             tables and figures exported from code
-.github/             PR template, issue form for experiments, CODEOWNERS, CI
+uv sync
+make check
 ```
 
 ## Data
 
-Where the data lives and how to fetch it: <fill in>.
+```bash
+git clone https://github.com/cenguix/Text2KGBench data/raw/Text2KGBench
+git -C data/raw/Text2KGBench checkout 50a3d255
+uv run python -m motallebzadeh_nir.eval_data   # checks file hashes against the manifest
+```
 
-## Experiments
+Sentence IDs, source groups and file hashes: `configs/data-manifest.json`.
 
-Every run is recorded in MLflow (`MLFLOW_TRACKING_URI` in `.env`, the local `mlflow.db` by default). A results row is commit, config path, seed, run id, metrics.
+## Rebuild tables and figures (no model calls)
 
-| commit | config | seed | run id | mse |
-|---|---|---|---|---|
+```bash
+uv run --with matplotlib --with nltk python scripts/rebuild.py
+```
 
-## Checks
+It reads `results/eval-live/full/` and writes `results/eval/rebuild/`. It stops if the official or
+strict scores, or C - B, differ from `report.md`. The first run downloads NLTK tokenizer data.
 
-`make check` runs from three places: pre-commit on your machine, CI on every PR, the agent hook. Branch `<type>/<short-description>`, PR title `<type>: ...`; the types are feat, fix, refactor, docs, test, chore, exp.
+## Live run (spends tokens)
 
-## LLM assistants
+Fill in `LLM_BASE_URL` and `LLM_API_KEY` in `.env` (copy `.env.example`). Commit changes in `src`,
+`scripts` and `configs` first. The runner refuses to send during the hours closed in
+`configs/eval-protocol.yaml`.
 
-Which agents you use and for what: <fill in>. Their instructions: [AGENTS.md](AGENTS.md); the shared lab rules are connected by `make overlay` ([nir-agent-overlay](https://github.com/Industrial-AI-Research-Lab/nir-agent-overlay)). You are responsible for code written with an agent.
+```bash
+REQ=scripts/dev/requirements-kggen.txt
+uv run --with-requirements $REQ --with nltk python scripts/run_eval.py pilot
+uv run --with-requirements $REQ --with nltk python scripts/run_eval.py full
+```
 
-## Guides
+Seeds 17, 29, 43 (D: 17), temperature 0.2, at most 4,096 output tokens. We did not verify that the
+server honours seeds, so a new run need not give the same predictions. The saved outputs do
+rebuild the same numbers.
 
-[Practice guides](https://github.com/Industrial-AI-Research-Lab/project-implementation-manual/blob/master/nir-requirements/recommendations/README.md) of the lab manual: papers, repository and code, task tracking, agent artifacts.
+## AI assistance
+
+An AI assistant (Claude) helped write code, analyse results and draft text, including the accepted
+judgments in `results/eval/error-audit.csv`. The author is responsible for the content.
 
 ## Licence
 
-The template is MIT. Choose the licence of your own code and replace LICENSE if needed.
+[MIT](LICENSE), from the lab template.

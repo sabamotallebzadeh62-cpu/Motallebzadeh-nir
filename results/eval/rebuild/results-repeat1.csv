@@ -1,0 +1,5 @@
+method,split,repeat,ok_of_n,precision,recall,f1,known_tokens_per_text,unknown_usage_requests,failed,run_id,protocol_hash
+A,eval,1,100/100,0.448,0.384,0.405,904,0,0,f699ea841af3e87c,991b1ef6e0aa10c7
+B,eval,1,94/100,0.386,0.322,0.341,1768,1,6,f699ea841af3e87c,991b1ef6e0aa10c7
+C,eval,1,99/100,0.448,0.377,0.4,2041,0,1,f699ea841af3e87c,991b1ef6e0aa10c7
+D,eval,1,100/100,0.003,0.003,0.003,13584,0,0,f699ea841af3e87c,991b1ef6e0aa10c7

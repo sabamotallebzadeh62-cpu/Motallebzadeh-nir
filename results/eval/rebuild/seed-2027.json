@@ -1,0 +1,17 @@
+{
+  "delta_c_minus_b": 2.703968254,
+  "interval": [
+    0.297875984,
+    5.212257303
+  ],
+  "delta_b_minus_c": -2.703968254,
+  "interval_b_minus_c": [
+    -5.212257303,
+    -0.297875984
+  ],
+  "decision": "promising",
+  "gain_of_margin_shown": false,
+  "rho": null,
+  "rho_interval": null,
+  "b_meets_49": null
+}
