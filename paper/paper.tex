@@ -2,9 +2,8 @@
 \usepackage[preprint]{acl}
 \usepackage[T1]{fontenc}
 \usepackage[utf8]{inputenc}
-\usepackage{times,latexsym,booktabs,amsmath,microtype,url,tabularx,tikz,pgfplots,fancyvrb}
+\usepackage{times,latexsym,booktabs,amsmath,microtype,url,tabularx,tikz,graphicx,fancyvrb}
 \usetikzlibrary{positioning,arrows.meta}
-\pgfplotsset{compat=1.16}
 \title{Does a Separate Verification Call Help? One-Prompt versus\\Extract-then-Verify Triple Extraction on Text2KGBench}
 \author{Saba Motallebzadeh \\ Faculty of Artificial Intelligence Technologies, ITMO University \\ Supervisor: Aleksandr S. Voskresenskii}
 \begin{document}
@@ -23,7 +22,7 @@ We therefore ask three questions.
 \textbf{RQ2:} How much does the verifier change the output of the extractor it filters (A), and are the changes correct?
 \textbf{RQ3:} What do the workflows cost in tokens?
 
-Our contribution is empirical and limited: (i) a paired evaluation with three repeats on held-out sentences and a decision rule written before the run; (ii) token accounting that includes retries and keeps unknown usage explicit; (iii) a case-level analysis of every rejection made by the verifier. We propose no new method, and the B--C comparison does not isolate the effect of a second call.
+Our contribution is one limited empirical result: in this setting the added verification call rarely changed the extractor's output and did not raise its F1. It rests on a paired evaluation with three repeats on held-out sentences, token accounting that includes retries and keeps unknown usage explicit, and a review of every rejection made by the verifier. We propose no new method, and the B--C comparison does not isolate the effect of a second call.
 
 \section{Related Work}
 \paragraph{Staged and multi-agent construction.} KGGen \citep{kggen} first extracts entities and triples from plain text, then aggregates the graphs and clusters entities and relations that refer to the same thing. Its evaluation targets how much information the graph retains, measured with language-model judges. KARMA \citep{karma} assigns reading, extraction, schema alignment, conflict resolution and evaluation to separate agents and applies them to scientific articles. Both show that decomposed pipelines are an active design direction, but their tasks, metrics and token reporting differ from ours, so their numbers are not comparable with those below.
@@ -129,26 +128,21 @@ Repeat & A (P/R/F1) & B (P/R/F1) & C (P/R/F1) \\
 \label{tab:rep}
 \end{table}
 
-\begin{figure}[t]
-\centering
-\begin{tikzpicture}
-\begin{axis}[width=\columnwidth, height=48mm, ybar, bar width=4.5pt, ymin=0, ymax=60, ylabel={F1 (\%)}, symbolic x coords={Airport,Building,Athlete,Transport,Celestial}, xtick=data, tick label style={font=\scriptsize}, label style={font=\small}, legend style={font=\scriptsize, at={(0.5,1.03)}, anchor=south, legend columns=3}, enlarge x limits=0.12]
-\addplot coordinates {(Airport,47.7) (Building,48.8) (Athlete,42.3) (Transport,28.4) (Celestial,29.2)};
-\addplot coordinates {(Airport,45.0) (Building,41.5) (Athlete,41.0) (Transport,25.8) (Celestial,28.6)};
-\addplot coordinates {(Airport,48.2) (Building,48.5) (Athlete,41.0) (Transport,28.4) (Celestial,29.2)};
-\legend{A,B,C}
-\end{axis}
-\end{tikzpicture}
-\caption{Official F1 by ontology, mean of three repeats.}
-\label{fig:onto}
-\end{figure}
-
-The spread between repeats (Table~\ref{tab:rep}) is of the same order as the differences between methods: B ranges from 34 to 38 F1 and A from 38 to 40. A single run could have suggested either a large gap or none. Figure~\ref{fig:onto} shows that B is lowest in all five ontologies (tied with C on athlete); the largest gap is on buildings, which also has the most truncated B rows.
+The spread between repeats (Table~\ref{tab:rep}) is of the same order as the differences between methods: B ranges from 34 to 38 F1 and A from 38 to 40. A single run could have suggested either a large gap or none. Table~\ref{tab:onto} shows that B is lowest in all five ontologies (tied with C on athlete); the largest gap is on buildings, which also has the most truncated B rows.
 
 Averaged over repeats, C scores higher than B on 21 sentences, lower on 7 and equally on 72. Against A, C is higher on 2, lower on 2 and equal on 96.
 
+Figure~\ref{fig:cost} sets quality against cost. In the first repeat, which is the one matched with the single KGGen run, official F1 is 40.5 for A, 34.1 for B, 40.0 for C and 0.3 for D, with 904, at least 1,768, 2,041 and 13,584 known tokens per text.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.92\textwidth]{../results/eval/rebuild/quality-cost.pdf}
+\caption{Official F1 against known tokens per text. Left: first repeat, with KGGen (D), log scale. Right: mean of three repeats; bars are 95\% intervals for each method separately (source-group bootstrap, seed 2027). Differences between methods should be read from the paired intervals in the text, not from overlap of these bars. A triangle marks a lower bound on tokens.}
+\label{fig:cost}
+\end{figure*}
+
 \subsection{What the verifier changes}
-C is not better than A: C$-$A is $-0.2$ points (interval $-0.6$ to 0.2; post hoc). The verifier removed 9 of the 913 A triples it checked over three repeats (three further triples were lost in one truncated verification call and are not counted as rejections). Six of the 9 removals are in the reference.
+Removing the verification step from C leaves A, so comparing them is the ablation of that step. C is not better than A: C$-$A is $-0.2$ points (interval $-0.6$ to 0.2; post hoc). The verifier removed 9 of the 913 A triples it checked over three repeats (three further triples were lost in one truncated verification call and are not counted as rejections). Six of the 9 removals are in the reference.
 
 These 9 removals concern only four distinct facts (Table~\ref{tab:rej}). In the airport case the text gives a ``location identifier'' while the relation asserts an ICAO code, which the sentence does not say. In the leader case the reversed pair is a doubtful reading of ``an Ethiopian leader''. In the athlete case the relation says \emph{former} team, while the text only says the player ``has also played with'' the team; the reference graph nevertheless contains this triple, so the strict reading costs recall. The reference also contains the VIAG triple; it writes the value in quotation marks, so surface matching would not credit it. The fourth is a museum wrongly extracted as the location of a building complex.
 
@@ -170,6 +164,15 @@ Asilomar Conference Grounds, location, Riverside Art Museum & 1 & no \\
 
 Each removal can be explained by a strict reading of the text, but two of the four rejected facts are in the reference, and there are too few removals to move the average. This does not show that the remaining triples are all correct: A's strict precision is only 37\%. Many errors against the reference are of kinds that a support check cannot see, such as a relation or value format that differs from the annotation.
 
+Figure~\ref{fig:filter} shows the filtering effect by ontology. Of 916 extracted triples, 904 were kept (367 of them match the reference), 9 were rejected (6 match) and 3 were lost in the truncated call. Precision rose by 2.2 points on airports and fell by 0.8 on athletes; recall fell by 0.6 points on buildings (the failed call) and 1.7 on athletes.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.78\textwidth]{../results/eval/rebuild/filtering-effect.pdf}
+\caption{What happens to the triples of A in C, by ontology, over three repeats. A match is a surface match with the reference, ignoring quotation marks.}
+\label{fig:filter}
+\end{figure*}
+
 \subsection{Truncation in the one-prompt control}
 B reached the output limit in 15 of 300 rows, C in one. If the 285 sentence--repeat pairs without a failed B or C row are compared, C$-$B is $+1.7$ points. This analysis was chosen after seeing the results and the retained subset is not random, so it only indicates how much truncation may matter.
 
@@ -178,7 +181,7 @@ The 15 truncated rows come from 11 distinct sentences. These sentences are not l
 \subsection{KGGen reference}
 KGGen scores near zero with its own relation names, which are not those of the ontology. It has no access to the schema, so this is not a like-for-like comparison. For example, for a sentence about Afonso Pena airport it returns \emph{is located in} and \emph{is operated by}, where the ontology has \emph{location} and \emph{operatingOrganisation}; it does not return the elevation triple that A extracts. Over 100 sentences it produced 336 triples, 64 of them with the relation \emph{is located in}. Mapping names to the schema raises its F1 to 9.2, which remains far below the schema-aware methods.
 
-\subsection{Token cost} Table~\ref{tab:tok} counts every attempt. Two B requests returned no usage, so B's total is a lower bound and the planned cost ratio is not reported. On known tokens, C uses 2.2 times the tokens of A without a gain in F1.
+\subsection{Token cost} Table~\ref{tab:tok} counts every attempt. Two B requests returned no usage, so B's total is a lower bound and the planned cost ratio is not reported. On known tokens, C uses 2.2 times the tokens of A without a gain in F1: the verification step adds 332,159 tokens over 300 sentence--repeat pairs, about 1,100 per text.
 
 \begin{table}[t]
 \centering\small
@@ -216,7 +219,7 @@ The official scorer and our strict measure compare surface forms, so a triple th
 Extraction followed by verification scored higher than a single prompt with the same rules, but not higher than plain extraction, because the verifier rarely rejected anything. Before adding such a step, it is worth checking how often it changes the output. Useful follow-ups are a larger output limit for B and a measurement of which unsupported triples the verifier misses.
 
 \section*{Code and Use of AI Assistance}
-Code, predictions and token logs are in the project repository (\url{https://github.com/sabamotallebzadeh62-cpu/Motallebzadeh-nir}, commit f3c66d9). An AI assistant (Claude) was used to write code, analyse results and draft this text. The author is responsible for the content.
+Code, predictions and token logs are in the project repository (\url{https://github.com/sabamotallebzadeh62-cpu/Motallebzadeh-nir}, commit f3c66d9 for the evaluation run). The script \texttt{scripts/rebuild.py} (commit e08b834) rebuilds the figures and the values behind the headline comparisons from saved outputs; its files are in \texttt{results/eval/rebuild/}. An AI assistant (Claude) was used to write code, analyse results and draft this text. The author is responsible for the content.
 
 \bibliography{refs}
 \clearpage\onecolumn\appendix
