@@ -39,9 +39,23 @@ def tokens(r):
     return u["input_tokens"], u["output_tokens"]
 
 
+def by_id(rows):
+    """Index by ID; a repeated ID would silently replace the earlier row."""
+    out = {}
+    for row in rows:
+        if row["id"] in out:
+            raise ValueError(f"duplicate ID: {row['id']}")
+        out[row["id"]] = row
+    return out
+
+
 base = "data/prepared/text2kgbench/dev_"
-onto = {r["id"]: r["ontology"] for r in jl(base + "inputs.jsonl")}
-gold = {r["id"]: r["triples"] for r in jl(base + "references.jsonl")}
+inputs = by_id(jl(base + "inputs.jsonl"))
+references = by_id(jl(base + "references.jsonl"))
+if set(inputs) != set(references):
+    raise ValueError("inputs and references have different IDs")
+onto = {i: r["ontology"] for i, r in inputs.items()}
+gold = {i: r["triples"] for i, r in references.items()}
 a, b = logs(A), logs(B)
 c = {r["document_id"]: r for r in jl("data/dev_run/C.jsonl")}
 assert set(a) == set(b) == set(c) == set(gold), "missing sentences"

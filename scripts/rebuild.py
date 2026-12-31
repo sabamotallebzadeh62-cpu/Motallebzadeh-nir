@@ -27,7 +27,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 sys.path.insert(0, str(Path(__file__).parent / "dev"))
 from eval_report import mapped, strict  # noqa: E402
 from eval_score import score  # noqa: E402
-from relation_map import strict_key  # noqa: E402
+from relation_map import load_rules, strict_key  # noqa: E402
 
 REPO = Path("data/raw/Text2KGBench")
 RUN = Path("results/eval-live/full")
@@ -134,7 +134,7 @@ def main() -> None:
         cells[row.pop("names"), row.pop("method"), row.pop("repeat")].append(row)
     original = {(m, r): v for (n, m, r), v in cells.items() if n == "original"}
     saved = {(m, r): v for (n, m, r), v in cells.items() if n == "mapped"}
-    rules = json.loads(Path("configs/relation-map-v1.json").read_text())["rules"]
+    rules = load_rules(Path("configs/relation-map-v1.json"))
     if mapped(original, data, REPO, rules) != saved:
         raise SystemExit("The mapped triples do not reproduce.")
 

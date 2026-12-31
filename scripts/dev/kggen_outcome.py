@@ -28,6 +28,11 @@ def usable(result: str) -> bool:
     return result in USABLE
 
 
+def owned(triples: list[Any], document_id: Any) -> bool:
+    """Every triple is a record of this document, so lists swapped between rows are rejected."""
+    return all(isinstance(t, dict) and t.get("document_id") == document_id for t in triples)
+
+
 def predictions(row: dict[str, Any]) -> list[dict[str, Any]]:
     """Scored triples of one saved graph row. An inconsistent row is rejected."""
     result, graph = row.get("outcome"), row.get("clustered")
@@ -40,6 +45,7 @@ def predictions(row: dict[str, Any]) -> list[dict[str, Any]]:
         consistent &= bool(graph)
     if result == "valid_empty":
         consistent &= graph == []
+    consistent &= owned(row.get("raw") or [], row.get("id")) and owned(graph or [], row.get("id"))
     if not consistent:
         raise ValueError(f"inconsistent KGGen record: {row.get('id')} {result}")
     return graph if isinstance(graph, list) else []
@@ -52,7 +58,12 @@ def outcome_counts(results: list[str]) -> dict[str, int]:
 def extraction_predictions(row: dict[str, Any], field: str) -> list[dict[str, Any]]:
     """Scored triples of an A, B or C row. A failed row must not carry predictions."""
     status, triples = row.get("status"), row.get(field)
-    if status not in ("ok", "failed") or (status == "failed" and triples):
+    consistent = status in ("ok", "failed")
+    if status == "ok":  # a missing, null or {} graph is not a valid empty one
+        consistent &= isinstance(triples, list) and owned(triples, row.get("document_id"))
+    else:
+        consistent &= not triples
+    if not consistent:
         raise ValueError(f"inconsistent record: {row.get('document_id')} {status}")
     return triples or []
 

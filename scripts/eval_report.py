@@ -2,6 +2,7 @@
 
 import csv
 import json
+import subprocess
 import sys
 from pathlib import Path
 from typing import Any
@@ -12,7 +13,7 @@ from motallebzadeh_nir.eval_data import EvalData
 
 sys.path.insert(0, str(Path(__file__).parent / "dev"))
 from eval_score import score  # noqa: E402
-from relation_map import explain, strict_key  # noqa: E402
+from relation_map import MAP_SHA256, explain, load_rules, strict_key  # noqa: E402
 
 Rows = dict[tuple[str, int], list[dict[str, Any]]]
 
@@ -68,6 +69,13 @@ def usage_rows(ledger: er.Ledger) -> list[dict[str, Any]]:
     return out
 
 
+def revision() -> str:
+    """Commit of the code that reads the map and writes the report."""
+    command = ["git", "-C", str(Path(__file__).parent), "rev-parse", "HEAD"]
+    done = subprocess.run(command, capture_output=True, text=True, check=False)
+    return done.stdout.strip() or "unknown"
+
+
 def report(
     ledger: er.Ledger,
     data: EvalData,
@@ -79,7 +87,7 @@ def report(
 ) -> None:
     ids, repeats = sorted(data.texts), protocol["repeats"]
     original = er.predictions(ledger, protocol["split"], ids, repeats, protocol["kggen_repeats"])
-    rules = json.loads(rules_path.read_text())["rules"]
+    rules = load_rules(rules_path)
     variants = {"original": original, "mapped": mapped(original, data, repo, rules)}
     out.mkdir(parents=True, exist_ok=True)
     ontology = {r["id"]: r["ontology"] for r in data.references}
@@ -96,6 +104,7 @@ def report(
         "Failed and truncated sentences stay in the denominator.",
         "Official original names are the primary measure; mapped and strict are secondary.",
         "Some mapping aliases come from development outputs.",
+        f"Map SHA-256 `{MAP_SHA256}`, consumer revision `{revision()}`.",
         "",
         "| Method | Repeat | Names | Official P/R/F1 | Strict P/R/F1 |",
         "|---|---|---|---|---|",

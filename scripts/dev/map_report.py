@@ -5,11 +5,11 @@ import sys
 from pathlib import Path
 
 from kggen_outcome import extraction_predictions, outcome_counts, predictions
-from relation_map import explain, index_exact, strict_key
+from relation_map import explain, index_exact, load_rules, strict_key
 from score import A, B, base, gold, jl, onto
 
 MAP = Path("configs/relation-map-v1.json")
-rules = json.loads(MAP.read_text())["rules"]
+rules = load_rules(MAP)
 repo = Path("data/raw/Text2KGBench").resolve()
 onto_dir = repo / "data/dbpedia_webnlg/ontologies"
 work = Path("data/dev_run/mapping").resolve()

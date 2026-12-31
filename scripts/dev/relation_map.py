@@ -1,6 +1,9 @@
 """Deterministic relation-name mapping (#43). It never reads gold triples."""
 
+import hashlib
+import json
 import re
+from pathlib import Path
 from typing import Any
 
 
@@ -85,3 +88,14 @@ def index_exact(rows: list[dict[str, Any]], field: str, expected: set[str]) -> d
     if set(out) != expected:
         raise ValueError(f"missing IDs: {sorted(expected - set(out))}")
     return out
+
+
+# The frozen map (v1.2). Every consumer loads it through this check.
+MAP_SHA256 = "cf78c52e082ff611c9837813512177a860b392ef5bd6971fcfadcc81e3cf77a8"
+
+
+def load_rules(path: Path) -> list[dict[str, Any]]:
+    raw = path.read_bytes()
+    if hashlib.sha256(raw).hexdigest() != MAP_SHA256:
+        raise ValueError(f"relation map differs from the frozen one: {path}")
+    return json.loads(raw)["rules"]

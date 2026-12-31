@@ -473,6 +473,37 @@ def run_kggen(
         ledger.finish(item, None, result)
 
 
+def check_result(item: Item, result: dict[str, Any]) -> list[dict[str, Any]]:
+    """Triples to score, after checking identity, status and payload against each other."""
+    wrong = ValueError(f"inconsistent result: {tuple(item)}")
+    if result.get("document_id", result.get("id")) != item.sentence_id:
+        raise wrong
+    triples = result.get({"C": "verified_triples", "D": "clustered"}.get(item.method, "triples"))
+    status = result.get("status")
+    if status not in FINAL:
+        raise wrong
+    if item.method == "D":
+        outcome = result.get("outcome")
+        usable = outcome in ("ok", "valid_empty", "recovered")
+        if outcome not in ("ok", "valid_empty", "recovered", "truncated", "failed"):
+            raise wrong
+        if status != ("ok" if usable else "failed"):
+            raise wrong
+        if (outcome == "ok" and not triples) or (outcome == "valid_empty" and triples != []):
+            raise wrong
+        if not usable and triples is not None:
+            raise wrong
+    if status == "failed":
+        if triples:
+            raise wrong
+        return []
+    if not isinstance(triples, list):
+        raise wrong
+    if any(t.get("document_id") != item.sentence_id for t in triples):
+        raise wrong
+    return triples
+
+
 def predictions(
     ledger: Ledger, split: str, ids: list[str], repeats: int, kggen_repeats: int = 0
 ) -> dict[tuple[str, int], list[Any]]:
@@ -491,9 +522,9 @@ def predictions(
         if item not in ledger.results:
             raise ValueError(f"incomplete coverage: {tuple(item)}")
         result = ledger.results[item]["result"]
-        field = {"C": "verified_triples", "D": "clustered"}.get(item.method, "triples")
+        checked = check_result(item, result)
         status = result["outcome"] if item.method == "D" else result["status"]
-        triples = [[t["subject"], t["predicate"], t["object"]] for t in result[field] or []]
+        triples = [[t["subject"], t["predicate"], t["object"]] for t in checked]
         out.setdefault((item.method, item.repeat), []).append(
             {"id": item.sentence_id, "status": status, "triples": triples}
         )
